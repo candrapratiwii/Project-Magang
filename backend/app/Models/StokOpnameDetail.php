@@ -16,14 +16,18 @@ class StokOpnameDetail extends Model
         'stok_fisik',
         'selisih',
         'keterangan',
+        'nomor_seri_ditemukan',
+        'nomor_seri_tidak_ditemukan',
     ];
 
     protected function casts(): array
     {
         return [
-            'stok_sistem' => 'integer',
-            'stok_fisik' => 'integer',
-            'selisih' => 'integer',
+            'stok_sistem' => 'decimal:3',
+            'stok_fisik' => 'decimal:3',
+            'selisih' => 'decimal:3',
+            'nomor_seri_ditemukan' => 'array',
+            'nomor_seri_tidak_ditemukan' => 'array',
         ];
     }
 

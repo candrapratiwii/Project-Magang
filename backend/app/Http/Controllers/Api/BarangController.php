@@ -4,24 +4,41 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Barang;
+use App\Models\KategoriBarang;
 use App\Models\MutasiStok;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
 
 class BarangController extends Controller
 {
+    private const SATUAN = [
+        'Unit',
+        'Pcs',
+        'Meter',
+        'Roll',
+        'Box',
+        'Set',
+        'Buah',
+        'Batang',
+        'Lembar',
+    ];
+
     /**
-     * Menampilkan daftar barang dengan filter status.
-     * Admin dapat melihat aktif, arsip, dan semua.
-     * Petugas Gudang hanya dapat melihat barang aktif.
+     * Menampilkan daftar barang.
      */
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'search' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'status' => ['sometimes', 'nullable', Rule::in(['aktif', 'arsip', 'semua'])],
+            'status' => [
+                'sometimes',
+                'nullable',
+                Rule::in(['aktif', 'arsip', 'semua']),
+            ],
         ]);
 
         $status = $validated['status'] ?? 'aktif';
@@ -52,70 +69,298 @@ class BarangController extends Controller
             });
         }
 
-        $barangs = $query->orderBy('nama_barang')->get();
-
         return response()->json([
             'message' => 'Data barang berhasil diambil.',
-            'data' => $barangs,
+            'data' => $query->orderBy('nama_barang')->get(),
         ]);
     }
 
     /**
-     * Menambahkan barang dan mencatat stok awal.
+     * Menambahkan barang dengan kode otomatis berdasarkan kategori.
      */
     public function store(Request $request): JsonResponse
     {
+        $this->normalisasiSatuan($request);
+
         $validated = $request->validate([
-            'kode_barang' => [
-                'required',
-                'string',
-                'max:255',
-                'unique:barangs,kode_barang',
-            ],
             'nama_barang' => ['required', 'string', 'max:255'],
+
             'kategori_barang_id' => [
                 'required',
                 'integer',
                 'exists:kategori_barangs,id',
             ],
-            'satuan' => ['required', 'string', 'max:50'],
-            'lokasi' => ['required', 'string', 'max:255'],
-            'stok' => ['required', 'integer', 'min:0'],
-            'stok_minimum' => ['required', 'integer', 'min:0'],
+
+            'satuan_dasar' => [
+                'required_without:satuan',
+                'string',
+                Rule::in(self::SATUAN),
+            ],
+
+            'satuan' => [
+                'required_without:satuan_dasar',
+                'nullable',
+                'string',
+                Rule::in(self::SATUAN),
+            ],
+
+            'satuan_pembelian' => [
+                'nullable',
+                'string',
+                Rule::in(self::SATUAN),
+            ],
+
+            'has_serial_number' => ['sometimes', 'boolean'],
+
+            'stok_minimum' => [
+                'required',
+                'numeric',
+                'min:0',
+                'decimal:0,3',
+            ],
+
             'deskripsi' => ['nullable', 'string'],
         ]);
 
-        $user = $request->user();
+        $satuanDasar = $validated['satuan_dasar']
+            ?? $validated['satuan'];
 
-        $barang = DB::transaction(function () use ($validated, $user) {
-            $stokAwal = (int) $validated['stok'];
+        $satuanPembelian = $validated['satuan_pembelian']
+            ?? $satuanDasar;
 
-            $barang = Barang::create([
-                ...$validated,
-                'aktif' => true,
+        $hasSerialNumber = $validated['has_serial_number'] ?? false;
+
+        $this->validasiKombinasiSatuan(
+            $satuanDasar,
+            $satuanPembelian,
+            $hasSerialNumber
+        );
+
+        $kategori = KategoriBarang::findOrFail(
+            $validated['kategori_barang_id']
+        );
+
+        $prefix = $this->buatPrefixKodeKategori($kategori);
+
+        // Lock per prefix kategori dan tahan sampai transaksi selesai.
+        $lockName = 'kode-barang-' . substr(
+            hash('sha256', $prefix),
+            0,
+            40
+        );
+
+        $lock = DB::selectOne(
+            'SELECT GET_LOCK(?, 10) AS lock_status',
+            [$lockName]
+        );
+
+        if (!$lock || (int) $lock->lock_status !== 1) {
+            throw ValidationException::withMessages([
+                'kategori_barang_id' => [
+                    'Sistem sedang membuat kode barang. Silakan coba kembali.',
+                ],
             ]);
+        }
 
-            if ($stokAwal > 0) {
-                MutasiStok::create([
-                    'barang_id' => $barang->id,
-                    'user_id' => $user->id,
-                    'jenis_mutasi' => 'masuk',
-                    'jumlah' => $stokAwal,
-                    'stok_sebelum' => 0,
-                    'stok_sesudah' => $stokAwal,
-                    'keterangan' => 'Stok Awal',
+        try {
+            $barang = DB::transaction(function () use (
+                $validated,
+                $satuanDasar,
+                $satuanPembelian,
+                $hasSerialNumber,
+                $prefix
+            ) {
+                $kodeBarang = $this->buatKodeBarang($prefix);
+
+                return Barang::create([
+                    'kode_barang' => $kodeBarang,
+                    'nama_barang' => $validated['nama_barang'],
+                    'kategori_barang_id' => $validated['kategori_barang_id'],
+                    'satuan' => $satuanDasar,
+                    'satuan_dasar' => $satuanDasar,
+                    'satuan_pembelian' => $validated['satuan_pembelian']
+                        ?? null,
+                    'has_serial_number' => $hasSerialNumber,
+                    'stok' => 0,
+                    'stok_minimum' => $validated['stok_minimum'],
+                    'deskripsi' => $validated['deskripsi'] ?? null,
+                    'aktif' => true,
                 ]);
-            }
-
-            return $barang;
-        });
+            });
+        } finally {
+            DB::selectOne(
+                'SELECT RELEASE_LOCK(?)',
+                [$lockName]
+            );
+        }
 
         $barang->load('kategoriBarang');
 
         return response()->json([
-            'message' => 'Barang dan stok awal berhasil ditambahkan.',
+            'message' => 'Master barang berhasil ditambahkan dengan kode otomatis berdasarkan kategori.',
             'data' => $barang,
         ], 201);
+    }
+
+    /**
+     * Membuat prefix kode dari kategori.
+     *
+     * Kata penghubung "dan", "atau", "of", "and" diabaikan.
+     * Singkatan diambil dari tiga huruf pertama kata utama terakhir.
+     * Jika singkatan sama dengan kategori lain, ID kategori ditambahkan
+     * agar prefix tetap unik.
+     */
+    private function buatPrefixKodeKategori(KategoriBarang $kategori): string
+    {
+        $nama = strtoupper(Str::ascii($kategori->nama_kategori));
+
+        $kata = preg_split(
+            '/[^A-Z0-9]+/',
+            $nama,
+            -1,
+            PREG_SPLIT_NO_EMPTY
+        );
+
+        $kataPenghubung = ['DAN', 'ATAU', 'OF', 'AND'];
+
+        $kataUtama = array_values(array_filter(
+            $kata ?: [],
+            fn ($item) => !in_array($item, $kataPenghubung, true)
+        ));
+
+        if (empty($kataUtama)) {
+            throw ValidationException::withMessages([
+                'kategori_barang_id' => [
+                    'Nama kategori tidak dapat digunakan untuk membuat singkatan kode.',
+                ],
+            ]);
+        }
+
+        $kataTerakhir = end($kataUtama);
+        $singkatan = substr($kataTerakhir, 0, 3);
+
+        // Cegah dua kategori berbeda menghasilkan prefix yang sama.
+        $kategoriLainDenganSingkatanSama = KategoriBarang::query()
+            ->where('id', '!=', $kategori->id)
+            ->get()
+            ->contains(function ($item) use ($singkatan, $kataPenghubung) {
+                $namaLain = strtoupper(Str::ascii($item->nama_kategori));
+
+                $kataLain = preg_split(
+                    '/[^A-Z0-9]+/',
+                    $namaLain,
+                    -1,
+                    PREG_SPLIT_NO_EMPTY
+                );
+
+                $kataLain = array_values(array_filter(
+                    $kataLain ?: [],
+                    fn ($word) => !in_array($word, $kataPenghubung, true)
+                ));
+
+                if (empty($kataLain)) {
+                    return false;
+                }
+
+                return substr(end($kataLain), 0, 3) === $singkatan;
+            });
+
+        if ($kategoriLainDenganSingkatanSama) {
+            $singkatan .= $kategori->id;
+        }
+
+        return 'TIK-' . $singkatan . '-';
+    }
+
+    /**
+     * Mengambil nomor urut berikutnya.
+     * Barang aktif maupun arsip tetap diperhitungkan.
+     */
+    private function buatKodeBarang(string $prefix): string
+    {
+        $kodeLama = Barang::where(
+            'kode_barang',
+            'like',
+            $prefix . '%'
+        )->pluck('kode_barang');
+
+        $nomorTerakhir = 0;
+
+        foreach ($kodeLama as $kode) {
+            if (
+                preg_match(
+                    '/^' . preg_quote($prefix, '/') . '(\d+)$/',
+                    $kode,
+                    $matches
+                )
+            ) {
+                $nomorTerakhir = max(
+                    $nomorTerakhir,
+                    (int) $matches[1]
+                );
+            }
+        }
+
+        return $prefix . sprintf('%03d', $nomorTerakhir + 1);
+    }
+
+    /**
+     * Normalisasi satuan agar tidak peka huruf besar/kecil.
+     */
+    private function normalisasiSatuan(Request $request): void
+    {
+        foreach (['satuan', 'satuan_dasar', 'satuan_pembelian'] as $field) {
+            if (!$request->filled($field)) {
+                continue;
+            }
+
+            $nilai = trim((string) $request->input($field));
+
+            foreach (self::SATUAN as $satuan) {
+                if (strcasecmp($nilai, $satuan) === 0) {
+                    $request->merge([$field => $satuan]);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Memastikan kombinasi satuan sesuai aturan konversi.
+     *
+     * Kombinasi yang diperbolehkan:
+     * 1. Satuan pembelian sama dengan satuan dasar.
+     * 2. Roll sebagai satuan pembelian dan Meter sebagai satuan dasar.
+     *
+     * Barang dengan nomor seri wajib menggunakan satuan yang sama.
+     */
+    private function validasiKombinasiSatuan(
+        string $satuanDasar,
+        string $satuanPembelian,
+        bool $hasSerialNumber
+    ): void {
+        $satuanSama = $satuanDasar === $satuanPembelian;
+
+        $konversiRollKeMeter = (
+            $satuanPembelian === 'Roll'
+            && $satuanDasar === 'Meter'
+        );
+
+        if (!$satuanSama && !$konversiRollKeMeter) {
+            throw ValidationException::withMessages([
+                'satuan_pembelian' => [
+                    'Kombinasi satuan tidak didukung. Satuan pembelian harus sama dengan satuan dasar, atau Roll dengan satuan dasar Meter.',
+                ],
+            ]);
+        }
+
+        if ($hasSerialNumber && !$satuanSama) {
+            throw ValidationException::withMessages([
+                'satuan_pembelian' => [
+                    'Barang yang menggunakan nomor seri wajib memiliki satuan pembelian yang sama dengan satuan dasar.',
+                ],
+            ]);
+        }
     }
 
     /**
@@ -123,7 +368,10 @@ class BarangController extends Controller
      */
     public function show(Barang $barang): JsonResponse
     {
-        $barang->load('kategoriBarang');
+        $barang->load([
+            'kategoriBarang',
+            'serials',
+        ]);
 
         return response()->json([
             'message' => 'Data barang berhasil diambil.',
@@ -132,8 +380,8 @@ class BarangController extends Controller
     }
 
     /**
-     * Memperbarui data master barang.
-     * Barang arsip tidak dapat diedit.
+     * Memperbarui master barang.
+     * Kode barang tidak berubah meskipun nama atau kategori diedit.
      */
     public function update(
         Request $request,
@@ -145,31 +393,112 @@ class BarangController extends Controller
             ], 422);
         }
 
+        $this->normalisasiSatuan($request);
+
         $validated = $request->validate([
-            'kode_barang' => [
-                'required',
-                'string',
-                'max:255',
-                Rule::unique('barangs', 'kode_barang')->ignore($barang->id),
-            ],
             'nama_barang' => ['required', 'string', 'max:255'],
+
             'kategori_barang_id' => [
                 'required',
                 'integer',
                 'exists:kategori_barangs,id',
             ],
-            'satuan' => ['required', 'string', 'max:50'],
-            'lokasi' => ['required', 'string', 'max:255'],
-            'stok_minimum' => ['required', 'integer', 'min:0'],
+
+            'satuan_dasar' => [
+                'required_without:satuan',
+                'string',
+                Rule::in(self::SATUAN),
+            ],
+
+            'satuan' => [
+                'required_without:satuan_dasar',
+                'nullable',
+                'string',
+                Rule::in(self::SATUAN),
+            ],
+
+            'satuan_pembelian' => [
+                'nullable',
+                'string',
+                Rule::in(self::SATUAN),
+            ],
+
+            'has_serial_number' => ['sometimes', 'boolean'],
+
+            'stok_minimum' => [
+                'required',
+                'numeric',
+                'min:0',
+                'decimal:0,3',
+            ],
+
             'deskripsi' => ['nullable', 'string'],
         ]);
 
-        $barang->update($validated);
+        $satuanDasarBaru = $validated['satuan_dasar']
+            ?? $validated['satuan'];
+
+        $satuanPembelianBaru = $validated['satuan_pembelian']
+            ?? $satuanDasarBaru;
+
+        $hasSerialNumberBaru = $validated['has_serial_number']
+            ?? $barang->has_serial_number;
+
+        $this->validasiKombinasiSatuan(
+            $satuanDasarBaru,
+            $satuanPembelianBaru,
+            $hasSerialNumberBaru
+        );
+
+        $satuanDasarLama = $barang->satuan_dasar
+            ?: $barang->satuan;
+
+        $satuanPembelianLama = $barang->satuan_pembelian
+            ?: $satuanDasarLama;
+
+        $adaRiwayatTransaksi = MutasiStok::where(
+            'barang_id',
+            $barang->id
+        )->exists();
+
+        $satuanDasarBerubah = (
+            $satuanDasarBaru !== $satuanDasarLama
+        );
+
+        $satuanPembelianBerubah = (
+            $satuanPembelianBaru !== $satuanPembelianLama
+        );
+
+        if (
+            ($satuanDasarBerubah || $satuanPembelianBerubah)
+            && (
+                (float) $barang->stok > 0
+                || $adaRiwayatTransaksi
+            )
+        ) {
+            throw ValidationException::withMessages([
+                'satuan_dasar' => [
+                    'Satuan dasar atau satuan pembelian tidak dapat diubah karena barang sudah memiliki stok atau riwayat transaksi.',
+                ],
+            ]);
+        }
+
+        $barang->update([
+            'nama_barang' => $validated['nama_barang'],
+            'kategori_barang_id' => $validated['kategori_barang_id'],
+            'satuan' => $satuanDasarBaru,
+            'satuan_dasar' => $satuanDasarBaru,
+            'satuan_pembelian' => $validated['satuan_pembelian'] ?? null,
+            'has_serial_number' => $hasSerialNumberBaru,
+            'stok_minimum' => $validated['stok_minimum'],
+            'deskripsi' => $validated['deskripsi'] ?? null,
+        ]);
+
         $barang->refresh();
         $barang->load('kategoriBarang');
 
         return response()->json([
-            'message' => 'Barang berhasil diperbarui.',
+            'message' => 'Barang berhasil diperbarui. Kode barang tetap.',
             'data' => $barang,
         ]);
     }
@@ -195,7 +524,7 @@ class BarangController extends Controller
     }
 
     /**
-     * Mengaktifkan kembali barang yang diarsipkan.
+     * Mengaktifkan kembali barang.
      */
     public function restore(Barang $barang): JsonResponse
     {

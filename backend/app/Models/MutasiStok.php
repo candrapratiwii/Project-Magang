@@ -12,6 +12,8 @@ class MutasiStok extends Model
         'user_id',
         'jenis_mutasi',
         'jumlah',
+        'jumlah_transaksi',
+        'satuan_transaksi',
         'stok_sebelum',
         'stok_sesudah',
         'keterangan',
@@ -20,9 +22,10 @@ class MutasiStok extends Model
     protected function casts(): array
     {
         return [
-            'jumlah' => 'integer',
-            'stok_sebelum' => 'integer',
-            'stok_sesudah' => 'integer',
+            'jumlah' => 'decimal:3',
+            'jumlah_transaksi' => 'decimal:3',
+            'stok_sebelum' => 'decimal:3',
+            'stok_sesudah' => 'decimal:3',
         ];
     }
 

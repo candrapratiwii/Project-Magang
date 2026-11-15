@@ -2,21 +2,29 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BarangController;
+use App\Http\Controllers\Api\BarangKeluarController;
+use App\Http\Controllers\Api\BarangMasukController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\KategoriBarangController;
 use App\Http\Controllers\Api\MutasiStokController;
 use App\Http\Controllers\Api\StokOpnameController;
 use App\Http\Controllers\Api\UserManagementController;
+use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Api\ActivityLogController;
 
-// Login
+// ==========================================
+// LOGIN
+// ==========================================
+
 Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:5,1');
 
-// Semua route di bawah ini membutuhkan autentikasi.
+// ==========================================
+// SEMUA ROUTE MEMBUTUHKAN AUTENTIKASI
+// ==========================================
+
 Route::middleware([
     'auth:sanctum',
     EnsureUserIsActive::class,
@@ -69,17 +77,18 @@ Route::middleware([
             KategoriBarangController::class,
             'destroy',
         ]);
+
         Route::get('/activity-logs', [
-    ActivityLogController::class,
-    'index',
-]);
+            ActivityLogController::class,
+            'index',
+        ]);
     });
 
 
     // ==========================================
     // BARANG
-    // Admin dan Petugas Gudang: melihat barang aktif
-    // Admin: mengelola dan memulihkan barang
+    // Admin dan Petugas Gudang: melihat
+    // Admin: mengelola dan memulihkan
     // ==========================================
 
     Route::middleware('role:admin,petugas_gudang')
@@ -106,18 +115,36 @@ Route::middleware([
             'update',
         ]);
 
-        // Arsipkan barang tanpa menghapus permanen.
         Route::delete('/barang/{barang}', [
             BarangController::class,
             'destroy',
         ]);
 
-        // Aktifkan kembali barang yang diarsipkan.
         Route::patch('/barang/{barang}/restore', [
             BarangController::class,
             'restore',
         ]);
     });
+
+
+    // ==========================================
+    // TRANSAKSI BARANG MASUK DAN BARANG KELUAR
+    // Admin dan Petugas Gudang
+    // ==========================================
+
+    Route::middleware('role:admin,petugas_gudang')
+        ->group(function () {
+
+            Route::post('/barang-masuk', [
+                BarangMasukController::class,
+                'store',
+            ]);
+
+            Route::post('/barang-keluar', [
+                BarangKeluarController::class,
+                'store',
+            ]);
+        });
 
 
     // ==========================================
@@ -147,25 +174,21 @@ Route::middleware([
     Route::middleware('role:admin,petugas_gudang')
         ->group(function () {
 
-            // Memulai periode stok opname baru.
             Route::post('/stok-opname/mulai', [
                 StokOpnameController::class,
                 'mulai',
             ]);
 
-            // Mengambil periode opname yang sedang berlangsung.
             Route::get('/stok-opname/aktif', [
                 StokOpnameController::class,
                 'aktif',
             ]);
 
-            // Menyelesaikan periode stok opname.
             Route::post('/stok-opname/selesaikan', [
                 StokOpnameController::class,
                 'selesaikan',
             ]);
 
-            // Mengambil riwayat opname yang sudah selesai.
             Route::get('/stok-opname/riwayat', [
                 StokOpnameController::class,
                 'riwayat',
@@ -190,6 +213,7 @@ Route::middleware([
     // ==========================================
 
     Route::middleware('role:admin')->group(function () {
+
         Route::get('/users', [
             UserManagementController::class,
             'index',
@@ -210,4 +234,5 @@ Route::middleware([
             'update',
         ]);
     });
+
 });

@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import Sidebar from "../Components/Sidebar";
 import { useAuth } from "../auth";
@@ -24,6 +23,10 @@ interface BarangApi {
   satuan: string;
   stok: number;
   stok_minimum: number;
+  has_serial_number: boolean;
+  satuan_dasar?: string;
+  satuan_pembelian?: string | null;
+  aktif?: boolean;
 }
 
 interface ResponsBarang {
@@ -36,6 +39,12 @@ interface Item {
   nama: string;
   satuan: string;
   jumlah: number;
+  satuanDasar: string;
+  satuanPembelian: string;
+  isRollToMeter: boolean;
+  isiPerSatuan: string[];
+  hasSerialNumber: boolean;
+  nomorSeri: string[];
 }
 
 interface MutasiApi {
@@ -87,6 +96,12 @@ interface Errors {
 const DRAF_KEY = "simpera-draf-barang-masuk";
 
 /* ------------------------------ Utilitas ------------------------------ */
+
+function formatJumlah(value: number): string {
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 3,
+  }).format(value);
+}
 
 function bacaDraf(): Draf | null {
   try {
@@ -146,7 +161,7 @@ function ringkasJumlah(items: Item[]): string {
   const satuan = [...new Set(items.map((item) => item.satuan))];
 
   return satuan.length === 1
-    ? `${total} ${satuan[0]}`
+    ? `${formatJumlah(total)} ${satuan[0]}`
     : `${total} item`;
 }
 
@@ -327,8 +342,19 @@ export default function BarangMasukScreen() {
             return {
               barangId: cocok.id,
               nama: cocok.nama_barang,
-              satuan: cocok.satuan,
+              satuan: cocok.satuan_dasar || cocok.satuan,
               jumlah: item.jumlah,
+              satuanDasar: cocok.satuan_dasar || cocok.satuan,
+              satuanPembelian: cocok.satuan_pembelian || cocok.satuan_dasar || cocok.satuan,
+              isRollToMeter: (cocok.satuan_pembelian || "").toLowerCase() === "roll" && (cocok.satuan_dasar || cocok.satuan).toLowerCase() === "meter",
+              isiPerSatuan: item.isiPerSatuan ?? [],
+              hasSerialNumber: Boolean(cocok.has_serial_number),
+              nomorSeri: cocok.has_serial_number
+                ? Array.from(
+                    { length: item.jumlah },
+                    (_, index) => item.nomorSeri?.[index] ?? "",
+                  )
+                : [],
             };
           })
           .filter((item): item is Item => item !== null),
@@ -405,10 +431,11 @@ export default function BarangMasukScreen() {
 
     if (
       !barangTerpilih ||
-      !Number.isInteger(jumlah) ||
-      jumlah <= 0
+      !Number.isFinite(jumlah) ||
+      jumlah <= 0 ||
+      (((barangTerpilih.satuan_pembelian || "").toLowerCase() === "roll" || Boolean(barangTerpilih.has_serial_number)) && !Number.isInteger(jumlah))
     ) {
-      setErrItem("Pilih barang dan isi jumlah berupa angka bulat lebih dari 0.");
+      setErrItem("Pilih barang dan isi jumlah yang valid. Jumlah Roll dan barang bernomor seri harus bilangan bulat.");
       return;
     }
 
@@ -426,7 +453,20 @@ export default function BarangMasukScreen() {
       if (sudahAda) {
         return sebelumnya.map((item) =>
           item.barangId === barangTerpilih.id
-            ? { ...item, jumlah: item.jumlah + jumlah }
+            ? {
+                ...item,
+                jumlah: item.jumlah + jumlah,
+                isiPerSatuan: (barangTerpilih.satuan_pembelian || "").toLowerCase() === "roll" && (barangTerpilih.satuan_dasar || barangTerpilih.satuan).toLowerCase() === "meter"
+                  ? [...(item.isiPerSatuan ?? []), ...Array.from({ length: jumlah }, () => "")]
+                  : [],
+                hasSerialNumber: Boolean(barangTerpilih.has_serial_number),
+                nomorSeri: barangTerpilih.has_serial_number
+                  ? [
+                      ...(item.nomorSeri ?? []),
+                      ...Array.from({ length: jumlah }, () => ""),
+                    ]
+                  : [],
+              }
             : item,
         );
       }
@@ -436,14 +476,47 @@ export default function BarangMasukScreen() {
         {
           barangId: barangTerpilih.id,
           nama: barangTerpilih.nama_barang,
-          satuan: barangTerpilih.satuan,
+          satuan: barangTerpilih.satuan_dasar || barangTerpilih.satuan,
           jumlah,
+          satuanDasar: barangTerpilih.satuan_dasar || barangTerpilih.satuan,
+          satuanPembelian: barangTerpilih.satuan_pembelian || barangTerpilih.satuan_dasar || barangTerpilih.satuan,
+          isRollToMeter: (barangTerpilih.satuan_pembelian || "").toLowerCase() === "roll" && (barangTerpilih.satuan_dasar || barangTerpilih.satuan).toLowerCase() === "meter",
+          isiPerSatuan: (barangTerpilih.satuan_pembelian || "").toLowerCase() === "roll" && (barangTerpilih.satuan_dasar || barangTerpilih.satuan).toLowerCase() === "meter" ? Array.from({ length: jumlah }, () => "") : [],
+          hasSerialNumber: Boolean(barangTerpilih.has_serial_number),
+          nomorSeri: barangTerpilih.has_serial_number
+            ? Array.from({ length: jumlah }, () => "")
+            : [],
         },
       ];
     });
 
     setPilihBarangId("");
     setPilihJumlah("");
+  };
+
+  const ubahIsiPerSatuan = (barangId: number, index: number, value: string) => {
+    setItems((sebelumnya) => sebelumnya.map((item) => item.barangId === barangId
+      ? { ...item, isiPerSatuan: item.isiPerSatuan.map((isi, i) => i === index ? value : isi) }
+      : item));
+  };
+
+  const ubahNomorSeri = (
+    barangId: number,
+    index: number,
+    value: string,
+  ) => {
+    setItems((sebelumnya) =>
+      sebelumnya.map((item) =>
+        item.barangId === barangId
+          ? {
+              ...item,
+              nomorSeri: item.nomorSeri.map((nomor, i) =>
+                i === index ? value : nomor,
+              ),
+            }
+          : item,
+      ),
+    );
   };
 
   const hapusItem = (barangId: number) => {
@@ -509,12 +582,28 @@ export default function BarangMasukScreen() {
       errorBaru.pemasok = "Pemasok / sumber wajib diisi.";
     }
 
-    if (!dokumen.trim()) {
-      errorBaru.dokumen = "Nomor dokumen wajib diisi.";
-    }
-
     if (items.length === 0) {
       errorBaru.items = "Tambahkan minimal satu barang.";
+    }
+
+    for (const item of items) {
+      if (item.isRollToMeter) {
+        const isi = item.isiPerSatuan.map((value) => Number(value));
+        if (!Number.isInteger(item.jumlah) || isi.length !== item.jumlah || isi.some((value) => !Number.isFinite(value) || value <= 0)) {
+          errorBaru.items = `Isi setiap Roll untuk ${item.nama} harus diisi dengan angka lebih dari 0.`;
+          break;
+        }
+      }
+      if (!item.hasSerialNumber) continue;
+      const nomor = item.nomorSeri.map((value) => value.trim());
+      if (nomor.length !== item.jumlah || nomor.some((value) => !value)) {
+        errorBaru.items = `Lengkapi ${item.jumlah} nomor seri untuk ${item.nama}.`;
+        break;
+      }
+      if (new Set(nomor.map((value) => value.toLowerCase())).size !== nomor.length) {
+        errorBaru.items = `Nomor seri ${item.nama} tidak boleh duplikat.`;
+        break;
+      }
     }
 
     setErrors(errorBaru);
@@ -531,7 +620,7 @@ export default function BarangMasukScreen() {
         try {
           const keteranganMutasi = [
             `Pemasok: ${pemasok.trim()}`,
-            `Dokumen: ${dokumen.trim()}`,
+            dokumen.trim() ? `Dokumen: ${dokumen.trim()}` : "",
             keterangan.trim()
               ? `Keterangan: ${keterangan.trim()}`
               : "",
@@ -539,12 +628,15 @@ export default function BarangMasukScreen() {
             .filter(Boolean)
             .join(" | ");
 
-          await apiRequest("/mutasi-stok", {
+          await apiRequest("/barang-masuk", {
             method: "POST",
             body: JSON.stringify({
               barang_id: item.barangId,
-              jenis_mutasi: "masuk",
               jumlah: item.jumlah,
+              ...(item.isRollToMeter ? { isi_per_satuan: item.isiPerSatuan.map((isi) => Number(isi)) } : {}),
+              ...(item.hasSerialNumber
+                ? { nomor_seri: item.nomorSeri.map((nomor) => nomor.trim()) }
+                : {}),
               keterangan: keteranganMutasi,
             }),
           });
@@ -708,7 +800,7 @@ export default function BarangMasukScreen() {
               />
 
               <Field
-                label="Nomor dokumen *"
+                label="Nomor dokumen (opsional)"
                 value={dokumen}
                 onChange={(value) => {
                   setDokumen(value);
@@ -717,7 +809,7 @@ export default function BarangMasukScreen() {
                     dokumen: undefined,
                   }));
                 }}
-                placeholder="Contoh: SJ/CJB/10/2026/184"
+                placeholder="Contoh: SJ/CJB/10/2026/184 (boleh dikosongkan)"
                 error={errors.dokumen}
               />
 
@@ -740,10 +832,10 @@ export default function BarangMasukScreen() {
                     {items.map((item) => (
                       <div
                         key={item.barangId}
-                        className="flex w-full items-center justify-between gap-[8px]"
+                        className="flex w-full flex-col items-start gap-[8px] rounded-[7px] border border-[#e2e8f0] bg-white p-[10px]"
                       >
                         <p className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[#172b4d]">
-                          {item.nama} — {item.jumlah} {item.satuan}
+                          {item.nama} — {formatJumlah(item.jumlah)} {item.isRollToMeter ? item.satuanPembelian : item.satuanDasar}
                         </p>
 
                         <button
@@ -754,6 +846,41 @@ export default function BarangMasukScreen() {
                         >
                           <X size={13} />
                         </button>
+                        {item.isRollToMeter && (
+                          <div className="flex w-full flex-col gap-[6px]">
+                            <p className="text-[11px] font-medium text-[#475569]">Isi aktual setiap Roll (Meter)</p>
+                            {item.isiPerSatuan.map((isi, index) => (
+                              <div key={`${item.barangId}-roll-${index}`} className="flex items-center gap-[8px]">
+                                <label className="w-[58px] text-[11px] text-[#64748b]">Roll {index + 1}</label>
+                                <input type="number" min="0.001" step="0.001" value={isi} onChange={(event) => ubahIsiPerSatuan(item.barangId, index, event.target.value)} placeholder="Panjang dalam Meter" disabled={menyimpan} className="h-[34px] min-w-0 flex-1 rounded-[7px] border border-[#dce4ee] bg-white px-[10px] text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]" />
+                              </div>
+                            ))}
+                            <p className="text-[11px] text-[#64748b]">Total stok masuk: {formatJumlah(item.isiPerSatuan.reduce((total, value) => total + (Number(value) || 0), 0))} Meter</p>
+                          </div>
+                        )}
+                        {item.hasSerialNumber && (
+                          <div className="mt-[8px] flex w-full flex-col gap-[6px]">
+                            <p className="text-[11px] text-[#64748b]">
+                              Nomor seri (wajib {item.jumlah} nomor)
+                            </p>
+                            {item.nomorSeri.map((nomor, index) => (
+                              <input
+                                key={`${item.barangId}-serial-${index}`}
+                                value={nomor}
+                                onChange={(event) =>
+                                  ubahNomorSeri(
+                                    item.barangId,
+                                    index,
+                                    event.target.value,
+                                  )
+                                }
+                                placeholder={`Nomor seri ${index + 1}`}
+                                disabled={menyimpan}
+                                className="h-[34px] w-full rounded-[7px] border border-[#dce4ee] bg-white px-[10px] text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                              />
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -778,15 +905,15 @@ export default function BarangMasukScreen() {
                     {barang.map((item) => (
                       <option key={item.id} value={String(item.id)}>
                         {item.kode_barang} — {item.nama_barang} (stok:{" "}
-                        {item.stok})
+                        {formatJumlah(item.stok)})
                       </option>
                     ))}
                   </select>
 
                   <input
                     type="number"
-                    min={1}
-                    step={1}
+                    min={0.001}
+                    step={barang.find((item) => String(item.id) === pilihBarangId)?.satuan_pembelian?.toLowerCase() === "roll" || barang.find((item) => String(item.id) === pilihBarangId)?.has_serial_number ? 1 : 0.001}
                     value={pilihJumlah}
                     onChange={(event) =>
                       setPilihJumlah(event.target.value)
@@ -797,7 +924,7 @@ export default function BarangMasukScreen() {
                         tambahItem();
                       }
                     }}
-                    placeholder="Jml"
+                    placeholder={barang.find((item) => String(item.id) === pilihBarangId)?.satuan_pembelian || "Jml"}
                     aria-label="Jumlah"
                     disabled={menyimpan}
                     className="h-[36px] w-[64px] rounded-[8px] border border-[#dce4ee] bg-white px-[8px] text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
@@ -854,7 +981,7 @@ export default function BarangMasukScreen() {
                   Total transaksi
                 </p>
                 <p className="text-[13px] text-[#15803d]">
-                  {totalJumlah} item · {items.length} jenis
+                  {formatJumlah(totalJumlah)} item · {items.length} jenis
                 </p>
               </div>
 
@@ -935,7 +1062,7 @@ export default function BarangMasukScreen() {
                         {row.nomor} · {row.tanggal}
                       </p>
                       <p className="break-words text-[12px] font-medium text-[#172b4d]">
-                        {row.namaBarang} — {row.jumlah}
+                        {row.namaBarang} — {formatJumlah(Number(row.jumlah) || 0)}
                       </p>
                       <p className="break-words text-[11px] text-[#64748b]">
                         {row.pihak}

@@ -73,19 +73,17 @@ class KategoriBarangController extends Controller
         ]);
     }
 
+    /**
+     * Menghapus kategori.
+     * Barang yang menggunakan kategori tetap tersimpan.
+     */
     public function destroy(
         KategoriBarang $kategoriBarang
     ): JsonResponse {
-        if ($kategoriBarang->barangs()->exists()) {
-            return response()->json([
-                'message' => 'Kategori tidak dapat dihapus karena masih digunakan oleh barang.',
-            ], 409);
-        }
-
         $kategoriBarang->delete();
 
         return response()->json([
-            'message' => 'Kategori barang berhasil dihapus.',
+            'message' => 'Kategori barang berhasil dihapus. Barang yang menggunakan kategori ini tetap tersimpan.',
         ]);
     }
 }

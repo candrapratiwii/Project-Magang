@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Barang extends Model
 {
@@ -12,6 +13,9 @@ class Barang extends Model
         'nama_barang',
         'kategori_barang_id',
         'satuan',
+        'satuan_dasar',
+        'satuan_pembelian',
+        'has_serial_number',
         'lokasi',
         'stok',
         'stok_minimum',
@@ -22,8 +26,9 @@ class Barang extends Model
     protected function casts(): array
     {
         return [
-            'stok' => 'integer',
-            'stok_minimum' => 'integer',
+            'stok' => 'decimal:3',
+            'stok_minimum' => 'decimal:3',
+            'has_serial_number' => 'boolean',
             'aktif' => 'boolean',
         ];
     }
@@ -34,5 +39,9 @@ class Barang extends Model
             KategoriBarang::class,
             'kategori_barang_id'
         );
+    }
+    public function serials(): HasMany
+    {
+    return $this->hasMany(BarangSerial::class);
     }
 }

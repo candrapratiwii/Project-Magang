@@ -30,7 +30,8 @@ interface Transaksi {
   jenis: Jenis;
   barang: string;
   kategori: string;
-  jumlah: number;
+  jumlah: number; // pergerakan stok dalam satuan dasar
+  jumlahTampil: number; // jumlah transaksi sesuai satuan input
   satuan: string;
   asalTujuan: string;
   petugas: string;
@@ -42,6 +43,8 @@ interface ApiMutasi {
   user_id?: number;
   jenis_mutasi?: string;
   jumlah?: number | string;
+  jumlah_transaksi?: number | string | null;
+  satuan_transaksi?: string | null;
   stok_sebelum?: number;
   stok_sesudah?: number;
   keterangan?: string | null;
@@ -53,6 +56,7 @@ interface ApiMutasi {
     kode_barang?: string;
     nama_barang?: string;
     satuan?: string;
+    satuan_dasar?: string;
     kategori?: string;
     lokasi?: string;
     aktif?: boolean | number | null;
@@ -172,7 +176,13 @@ const tgl = (iso: string) => {
   return `${Number(d)} ${bulan[Number(m) - 1]} ${y}`;
 };
 
-const formatAngka = (n: number) => n.toLocaleString("id-ID");
+const formatAngka = (value: number | string) => {
+  const angka = Number(value);
+  if (!Number.isFinite(angka)) return "0";
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 3,
+  }).format(angka);
+};
 
 function formatWaktu(value?: string) {
   if (!value) return { tanggal: "", jam: "" };
@@ -284,7 +294,12 @@ function normalisasiMutasi(item: ApiMutasi): Transaksi {
         item.barang?.kategori ||
         "Tidak diketahui",
     jumlah: Number(item.jumlah || 0),
-    satuan: item.barang?.satuan || "unit",
+    jumlahTampil: Number(item.jumlah_transaksi ?? item.jumlah ?? 0),
+    satuan:
+      item.satuan_transaksi ||
+      item.barang?.satuan_dasar ||
+      item.barang?.satuan ||
+      "unit",
     asalTujuan: item.keterangan || "-",
     petugas: item.user?.name || item.user?.nama || "Tidak diketahui",
   };
@@ -360,7 +375,14 @@ export default function LaporanPersediaanScreen() {
         daftar = payload.data;
       }
 
-      setTransaksi(daftar.map(normalisasiMutasi));
+      setTransaksi(
+        daftar
+          .filter((item) => {
+            const jenis = String(item.jenis_mutasi || "").toLowerCase();
+            return ["masuk", "keluar", "barang masuk", "barang keluar"].includes(jenis);
+          })
+          .map(normalisasiMutasi),
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -598,7 +620,7 @@ export default function LaporanPersediaanScreen() {
       case "kategori":
         return item.kategori;
       case "jumlah":
-        return `${formatAngka(item.jumlah)} ${item.satuan}`;
+        return `${formatAngka(item.jumlahTampil)} ${item.satuan}`;
       case "asalTujuan":
         return item.asalTujuan;
       case "petugas":

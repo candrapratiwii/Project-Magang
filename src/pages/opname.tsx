@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ClipboardList,
   ClipboardCheck,
@@ -31,6 +31,8 @@ interface ApiBarang {
 
   stok: number;
 
+  has_serial_number?: boolean;
+
   kategori_barang?: {
 
     nama?: string;
@@ -59,6 +61,16 @@ interface Katalog {
 
   sistem: number;
 
+  hasSerialNumber: boolean;
+
+  nomorSeriTersedia: string[];
+
+  serialsLoaded: boolean;
+
+}
+
+interface ApiBarangDetail extends ApiBarang {
+  serials?: Array<{ id: number; barang_id: number; nomor_seri: string; status: "tersedia" | "keluar" }>;
 }
 
 const daftarGudang = ["Gudang Utama"];
@@ -75,7 +87,15 @@ interface Baris {
 
   sistem: number;
 
-  fisik: string; // "" = belum dihitung
+  hasSerialNumber: boolean;
+
+  nomorSeriTersedia: string[];
+
+  serialsLoaded: boolean;
+
+  nomorSeriDitemukan: string[];
+
+  fisik: string; // Untuk barang nonserial; serial dihitung dari nomor seri ditemukan.
 
   catatan: string;
 
@@ -201,6 +221,14 @@ function buatBaris(gudang: string, sumber: Katalog[]): Baris[] {
 
       sistem: barang.sistem,
 
+      hasSerialNumber: barang.hasSerialNumber,
+
+      nomorSeriTersedia: barang.nomorSeriTersedia,
+
+      serialsLoaded: barang.serialsLoaded,
+
+      nomorSeriDitemukan: [],
+
       fisik: "",
 
       catatan: "",
@@ -275,9 +303,13 @@ function rentang(a: Date, b: Date) {
 
 type Hasil = "belum" | "sesuai" | "selisih";
 
-const hasilDari = (b: Baris): Hasil =>
+const jumlahFisikBaris = (b: Baris): number | null =>
+  b.hasSerialNumber ? b.nomorSeriDitemukan.length : b.fisik === "" ? null : Number(b.fisik);
 
-  b.fisik === "" ? "belum" : Number(b.fisik) === b.sistem ? "sesuai" : "selisih";
+const hasilDari = (b: Baris): Hasil => {
+  const fisik = jumlahFisikBaris(b);
+  return fisik === null ? "belum" : fisik === b.sistem ? "sesuai" : "selisih";
+};
 
 const labelHasil: Record<Hasil, string> = {
 
@@ -878,13 +910,40 @@ export default function StokOpnameScreen() {
 
             sistem: Number(barang.stok ?? 0),
 
+            hasSerialNumber: Boolean(barang.has_serial_number),
+
+            nomorSeriTersedia: [],
+
+            serialsLoaded: !Boolean(barang.has_serial_number),
+
           } satisfies Katalog;
 
         });
 
+        // Endpoint daftar barang tidak memuat relasi serials; ambil detail hanya untuk barang berserial.
+        const daftarDenganSerial = await Promise.all(daftar.map(async (barang) => {
+          if (!barang.hasSerialNumber) return barang;
+          try {
+            const detail = await apiRequest<{ data: ApiBarangDetail }>(`/barang/${barang.id}`);
+            return {
+              ...barang,
+              nomorSeriTersedia: (detail.data.serials ?? [])
+                .filter((serial) => serial.status === "tersedia")
+                .map((serial) => serial.nomor_seri),
+              serialsLoaded: true,
+            };
+          } catch {
+            // Tetap tampilkan barang, tetapi pengguna diberi tahu bahwa data serial perlu dimuat ulang.
+            return { ...barang, nomorSeriTersedia: [], serialsLoaded: false };
+          }
+        }));
+
         if (!aktif) return;
 
-        setKatalog(daftar);
+        setKatalog(daftarDenganSerial);
+        if (daftarDenganSerial.some((barang) => barang.hasSerialNumber && !barang.serialsLoaded)) {
+          setToast("Sebagian daftar nomor seri belum berhasil dimuat. Periksa koneksi atau muat ulang halaman.");
+        }
 
         if (daftar.length === 0) {
 
@@ -986,7 +1045,14 @@ export default function StokOpnameScreen() {
           ? barisDariDatabase.map((barang) => {
               const tersimpan = draf.baris.find((item) => item.barangId === barang.barangId);
               return tersimpan
-                ? { ...barang, fisik: tersimpan.fisik, catatan: tersimpan.catatan }
+                ? {
+                    ...barang,
+                    fisik: tersimpan.fisik,
+                    catatan: tersimpan.catatan,
+                    nomorSeriDitemukan: Array.isArray(tersimpan.nomorSeriDitemukan)
+                      ? tersimpan.nomorSeriDitemukan.filter((serial) => barang.nomorSeriTersedia.includes(serial))
+                      : [],
+                  }
                 : barang;
             })
           : barisDariDatabase;
@@ -1043,7 +1109,7 @@ export default function StokOpnameScreen() {
 
   }, [baris, cari, kategori, hasil]);
 
-  const dihitung = baris.filter((b) => b.fisik !== "").length;
+  const dihitung = baris.filter((b) => b.hasSerialNumber ? b.serialsLoaded : b.fisik !== "").length;
 
   const adaSelisih = baris.filter((b) => hasilDari(b) === "selisih").length;
 
@@ -1191,7 +1257,7 @@ export default function StokOpnameScreen() {
 
     if (!aktif) return;
 
-    const belum = baris.filter((b) => b.fisik === "");
+    const belum = baris.filter((b) => b.hasSerialNumber ? !b.serialsLoaded : b.fisik === "");
 
     if (belum.length > 0) {
 
@@ -1236,15 +1302,12 @@ export default function StokOpnameScreen() {
         body: JSON.stringify({
           opname_id: aktif.id,
           catatan: baris.map((b) => ({
-
             barang_id: b.barangId,
-
             stok_sistem: b.sistem,
-
-            stok_fisik: Number(b.fisik),
-
+            ...(b.hasSerialNumber
+              ? { nomor_seri_ditemukan: b.nomorSeriDitemukan }
+              : { stok_fisik: Number(b.fisik) }),
             keterangan: b.catatan.trim() || null,
-
           })),
 
         }),
@@ -1628,13 +1691,13 @@ export default function StokOpnameScreen() {
 
                   const st = hasilDari(h);
 
-                  const selisih = h.fisik === "" ? null : Number(h.fisik) - h.sistem;
+                  const jumlahFisik = jumlahFisikBaris(h);
+                  const selisih = jumlahFisik === null ? null : jumlahFisik - h.sistem;
 
                   return (
 
+                    <Fragment key={h.kode}>
                     <div
-
-                      key={h.kode}
 
                       className={`flex min-h-[68px] w-full shrink-0 items-center gap-[12px] overflow-clip border-b border-solid border-[#dce4ee] px-[16px] py-[10px] ${
 
@@ -1664,25 +1727,27 @@ export default function StokOpnameScreen() {
 
                       </span>
 
-                      <input
-
-                        value={h.fisik}
-
-                        inputMode="numeric"
-
-                        placeholder="–"
-
-                        aria-label={`Hasil fisik ${h.nama}`}
-
-                        onChange={(e) => ubahBaris(h.kode, { fisik: e.target.value.replace(/\D/g, "").slice(0, 6) })}
-
-                        className={`h-[38px] w-[100px] shrink-0 rounded-[6px] border border-solid bg-white px-[11px] text-[13px] font-bold not-italic leading-[normal] text-[#172b4d] outline-none placeholder:font-normal placeholder:text-[#94a3b8] focus:border-[#1769e0] ${
-
-                          st === "selisih" ? "border-[#b45309]" : "border-[#dce4ee]"
-
-                        }`}
-
-                      />
+                      {h.hasSerialNumber ? (
+                        <span className="w-[100px] shrink-0 text-[12px] font-semibold text-[#172b4d]">
+                          {h.nomorSeriDitemukan.length} ditemukan
+                        </span>
+                      ) : (
+                        <input
+                          value={h.fisik}
+                          inputMode="decimal"
+                          placeholder="–"
+                          aria-label={`Hasil fisik ${h.nama}`}
+                          onChange={(e) => {
+                            const nilai = e.target.value.replace(/[^0-9.,]/g, "").replace(",", ".");
+                            if (/^\d{0,9}(\.\d{0,3})?$/.test(nilai) || nilai === "") {
+                              ubahBaris(h.kode, { fisik: nilai });
+                            }
+                          }}
+                          className={`h-[38px] w-[100px] shrink-0 rounded-[6px] border border-solid bg-white px-[11px] text-[13px] font-bold not-italic leading-[normal] text-[#172b4d] outline-none placeholder:font-normal placeholder:text-[#94a3b8] focus:border-[#1769e0] ${
+                            st === "selisih" ? "border-[#b45309]" : "border-[#dce4ee]"
+                          }`}
+                        />
+                      )}
 
                       <div className="flex w-[100px] shrink-0 items-start overflow-clip">
 
@@ -1747,11 +1812,43 @@ export default function StokOpnameScreen() {
                         className="h-[38px] min-w-px flex-[1_0_0] rounded-[6px] border border-solid border-[#dce4ee] bg-white px-[11px] text-[11px] font-normal not-italic leading-[normal] text-[#172b4d] outline-none placeholder:text-[#94a3b8] focus:border-[#1769e0]"
 
                       />
-
                     </div>
-
+                    {h.hasSerialNumber && (
+                      <div className="w-full border-b border-solid border-[#dce4ee] bg-[#f8fafc] px-[16px] py-[12px]">
+                        <div className="mb-[8px] flex flex-wrap items-center justify-between gap-[8px]">
+                          <p className="text-[11px] font-semibold text-[#334155]">Pilih nomor seri yang ditemukan</p>
+                          <span className="text-[11px] text-[#64748b]">
+                            {h.nomorSeriDitemukan.length} dari {h.nomorSeriTersedia.length} tersedia
+                          </span>
+                        </div>
+                        {!h.serialsLoaded ? (
+                          <p className="text-[11px] text-[#b45309]">Daftar nomor seri gagal dimuat. Muat ulang halaman sebelum menyelesaikan opname.</p>
+                        ) : h.nomorSeriTersedia.length === 0 ? (
+                          <p className="text-[11px] text-[#64748b]">Tidak ada nomor seri berstatus tersedia. Jika memang tidak ada unit yang ditemukan, lanjutkan dengan jumlah 0.</p>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3">
+                            {h.nomorSeriTersedia.map((serial) => (
+                              <label key={serial} className="flex cursor-pointer items-center gap-[8px] rounded-[6px] border border-solid border-[#dce4ee] bg-white px-[9px] py-[7px] text-[11px] text-[#334155]">
+                                <input
+                                  type="checkbox"
+                                  checked={h.nomorSeriDitemukan.includes(serial)}
+                                  onChange={(e) => {
+                                    const nomorSeriDitemukan = e.target.checked
+                                      ? [...h.nomorSeriDitemukan, serial]
+                                      : h.nomorSeriDitemukan.filter((item) => item !== serial);
+                                    ubahBaris(h.kode, { nomorSeriDitemukan });
+                                  }}
+                                  className="h-[14px] w-[14px] accent-[#1769e0]"
+                                />
+                                <span className="break-all">{serial}</span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    </Fragment>
                   );
-
                 })}
 
                 <div className="flex w-full shrink-0 items-center justify-between overflow-clip p-[16px]">

@@ -23,6 +23,8 @@ interface DataBarang {
   kategori: string;
   kategoriId: string;
   satuan: string;
+  satuanPembelian: string;
+  hasSerialNumber: boolean;
   lokasi: string;
   stok: number;
   minimum: number;
@@ -138,47 +140,57 @@ export default function DetailBarangScreen() {
       }
 
       try {
-        const raw = await apiRequest<unknown>("/barang");
-        const data = bukaData<unknown>(raw);
-        const daftar = Array.isArray(data) ? data : [];
-
-        const item = daftar.find(
+        // Endpoint index mendukung pencarian kode barang. Ambil ID dari hasil
+        // pencarian, lalu gunakan endpoint show untuk memuat detail dan serial.
+        const rawDaftar = await apiRequest<unknown>(
+          `/barang?search=${encodeURIComponent(kodeTerpilih)}`,
+        );
+        const daftar = bukaData<unknown>(rawDaftar);
+        const ringkas = Array.isArray(daftar) ? daftar : [];
+        const terpilih = ringkas.find(
           (value) =>
             value &&
             typeof value === "object" &&
-            ambil(value as Record<string, unknown>, "kode_barang", "kode") ===
-              kodeTerpilih,
+            (value as Record<string, unknown>).kode_barang === kodeTerpilih,
         ) as Record<string, unknown> | undefined;
 
-        if (!item) {
+        if (!terpilih?.id) {
           throw new Error("Barang tidak ditemukan pada data backend.");
         }
+
+        const rawDetail = await apiRequest<unknown>(
+          `/barang/${encodeURIComponent(String(terpilih.id))}`,
+        );
+        const item = bukaData<Record<string, unknown>>(rawDetail);
 
         const kategoriRelasi =
           item.kategori_barang && typeof item.kategori_barang === "object"
             ? (item.kategori_barang as Record<string, unknown>)
-            : item.kategoriBarang && typeof item.kategoriBarang === "object"
-              ? (item.kategoriBarang as Record<string, unknown>)
-              : {};
+            : {};
 
         const namaKategori =
-          ambil(kategoriRelasi, "nama_kategori", "nama") || "Tidak diketahui";
+          typeof kategoriRelasi.nama_kategori === "string"
+            ? kategoriRelasi.nama_kategori
+            : "Kategori sudah tidak tersedia";
 
         const dataBarang: DataBarang = {
-          id: ambil(item, "id"),
-          kode: ambil(item, "kode_barang", "kode"),
-          nama: ambil(item, "nama_barang", "nama"),
+          id: String(item.id),
+          kode: String(item.kode_barang ?? ""),
+          nama: String(item.nama_barang ?? ""),
           kategori: namaKategori,
-          kategoriId: ambil(item, "kategori_barang_id", "kategori_id"),
-          satuan: ambil(item, "satuan") || "unit",
-          lokasi: ambil(item, "lokasi") || "Tempat Penyimpanan",
+          kategoriId: item.kategori_barang_id == null
+            ? ""
+            : String(item.kategori_barang_id),
+          satuan: String(item.satuan_dasar ?? item.satuan ?? "Unit"),
+          satuanPembelian: String(
+            item.satuan_pembelian ?? item.satuan_dasar ?? item.satuan ?? "Unit",
+          ),
+          hasSerialNumber: item.has_serial_number === true || item.has_serial_number === 1,
+          lokasi: String(item.lokasi ?? "Tempat Penyimpanan"),
           stok: Number(item.stok ?? 0),
-          minimum: Number(item.stok_minimum ?? item.minimum ?? 0),
-          deskripsi: ambil(item, "deskripsi"),
-          aktif:
-            item.aktif !== false &&
-            item.is_active !== false &&
-            item.status !== "nonaktif",
+          minimum: Number(item.stok_minimum ?? 0),
+          deskripsi: String(item.deskripsi ?? ""),
+          aktif: item.aktif === true || item.aktif === 1,
         };
 
         if (!batal) {
@@ -383,13 +395,15 @@ export default function DetailBarangScreen() {
                 <Heading title="Informasi barang" icon={PackageSearch} />
                 <Row>
                   <Info label="Kategori" value={barang.kategori} />
-                  <Info label="Satuan" value={satuanTampil} />
+                  <Info label="Satuan dasar" value={satuanTampil} />
+                  <Info label="Satuan pembelian" value={barang.satuanPembelian} />
                 </Row>
                 <Row>
                   <Info label="Kode barang" value={barang.kode} />
                   <Info label="Nama barang" value={barang.nama} />
                 </Row>
                 <Row>
+                  <Info label="Nomor seri" value={barang.hasSerialNumber ? "Digunakan" : "Tidak digunakan"} />
                   <Info label="Deskripsi" value={barang.deskripsi || "-"} />
                 </Row>
               </Card>

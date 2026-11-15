@@ -108,8 +108,14 @@ interface Aktivitas {
   color: string;
 }
 
-function formatAngka(value: number) {
-  return value.toLocaleString("id-ID");
+function formatAngka(value: number | string) {
+  const angka = Number(value);
+
+  if (!Number.isFinite(angka)) return "0";
+
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 3,
+  }).format(angka);
 }
 
 function formatWaktu(value: string) {

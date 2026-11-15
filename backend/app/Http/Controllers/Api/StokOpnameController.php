@@ -27,7 +27,6 @@ class StokOpnameController extends Controller
         $tahun = now()->format('Y');
         $lockName = 'stok-opname-nomor-' . $tahun;
 
-        // Mencegah dua proses membuat nomor yang sama secara bersamaan.
         $lock = DB::selectOne(
             'SELECT GET_LOCK(?, 10) AS lock_status',
             [$lockName]
@@ -41,8 +40,6 @@ class StokOpnameController extends Controller
 
         try {
             $opname = DB::transaction(function () use ($validated, $request, $tahun) {
-
-                // Satu gudang hanya boleh memiliki satu periode aktif.
                 $opnameAktif = StokOpname::where(
                     'gudang',
                     $validated['gudang']
@@ -59,7 +56,6 @@ class StokOpnameController extends Controller
                     ]);
                 }
 
-                // Ambil nomor terakhir pada tahun berjalan.
                 $nomorTerakhir = StokOpname::where(
                     'nomor',
                     'like',
@@ -82,7 +78,6 @@ class StokOpnameController extends Controller
                     $angkaTerakhir + 1
                 );
 
-                // Simpan periode opname sejak tombol mulai ditekan.
                 return StokOpname::create([
                     'nomor' => $nomorBaru,
                     'nama' => $validated['nama'],
@@ -133,13 +128,45 @@ class StokOpnameController extends Controller
     }
 
     /**
-     * Menyelesaikan periode opname yang sudah dimulai.
+     * Menyelesaikan periode stok opname.
      */
     public function selesaikan(Request $request): JsonResponse
     {
+        // Membersihkan spasi nomor seri.
+        $catatan = $request->input('catatan', []);
+
+        if (is_array($catatan)) {
+            foreach ($catatan as $index => $baris) {
+                if (
+                    isset($baris['nomor_seri_ditemukan']) &&
+                    is_array($baris['nomor_seri_ditemukan'])
+                ) {
+                    $catatan[$index]['nomor_seri_ditemukan'] = array_map(
+                        static fn ($serial) => is_string($serial)
+                            ? trim($serial)
+                            : $serial,
+                        $baris['nomor_seri_ditemukan']
+                    );
+                }
+            }
+
+            $request->merge([
+                'catatan' => $catatan,
+            ]);
+        }
+
+        // Validasi input.
         $validated = $request->validate([
-            'opname_id' => ['required', 'integer', 'exists:stok_opnames,id'],
-            'catatan' => ['required', 'array', 'min:1'],
+            'opname_id' => [
+                'required',
+                'integer',
+                'exists:stok_opnames,id',
+            ],
+            'catatan' => [
+                'required',
+                'array',
+                'min:1',
+            ],
             'catatan.*.barang_id' => [
                 'required',
                 'integer',
@@ -148,13 +175,25 @@ class StokOpnameController extends Controller
             ],
             'catatan.*.stok_sistem' => [
                 'required',
-                'integer',
+                'numeric',
                 'min:0',
+                'decimal:0,3',
             ],
             'catatan.*.stok_fisik' => [
-                'required',
-                'integer',
+                'nullable',
+                'numeric',
                 'min:0',
+                'decimal:0,3',
+            ],
+            'catatan.*.nomor_seri_ditemukan' => [
+                'sometimes',
+                'array',
+            ],
+            'catatan.*.nomor_seri_ditemukan.*' => [
+                'required',
+                'string',
+                'max:255',
+                'distinct:ignore_case',
             ],
             'catatan.*.keterangan' => [
                 'nullable',
@@ -164,7 +203,7 @@ class StokOpnameController extends Controller
 
         $opname = DB::transaction(function () use ($validated, $request) {
 
-            // Kunci periode agar tidak diselesaikan dua kali.
+            // Mengunci periode opname.
             $opname = StokOpname::whereKey($validated['opname_id'])
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -179,7 +218,7 @@ class StokOpnameController extends Controller
 
             $jumlahSelisih = 0;
 
-            foreach ($validated['catatan'] as $baris) {
+            foreach ($validated['catatan'] as $index => $baris) {
 
                 $barang = Barang::whereKey($baris['barang_id'])
                     ->lockForUpdate()
@@ -193,20 +232,118 @@ class StokOpnameController extends Controller
                     ]);
                 }
 
-                // Pastikan stok belum berubah sejak data dimuat.
-                if ((int) $barang->stok !== (int) $baris['stok_sistem']) {
+                // Membandingkan stok dengan presisi 3 angka desimal.
+                $stokSistemInput = round((float) $baris['stok_sistem'], 3);
+                $stokSekarang = round((float) $barang->stok, 3);
+
+                // Memastikan stok belum berubah.
+                if ($stokSekarang !== $stokSistemInput) {
                     throw ValidationException::withMessages([
-                        'catatan' => [
+                        "catatan.$index.stok_sistem" => [
                             "Stok {$barang->nama_barang} sudah berubah. Muat ulang data sebelum menyelesaikan opname.",
                         ],
                     ]);
                 }
 
-                $stokSebelum = (int) $barang->stok;
-                $stokFisik = (int) $baris['stok_fisik'];
-                $selisih = $stokFisik - $stokSebelum;
+                $stokSebelum = $stokSekarang;
 
-                if ($selisih !== 0) {
+                $serialDitemukan = [];
+                $serialTidakDitemukan = [];
+
+                if ($barang->has_serial_number) {
+
+                    // Barang berseri wajib mengirim daftar serial.
+                    if (
+                        !array_key_exists('nomor_seri_ditemukan', $baris) ||
+                        !is_array($baris['nomor_seri_ditemukan'])
+                    ) {
+                        throw ValidationException::withMessages([
+                            "catatan.$index.nomor_seri_ditemukan" => [
+                                "Daftar nomor seri wajib dikirim untuk barang {$barang->nama_barang}. Gunakan array kosong jika tidak ada yang ditemukan.",
+                            ],
+                        ]);
+                    }
+
+                    $serialDitemukan = $baris['nomor_seri_ditemukan'];
+
+                    // Mengambil seluruh nomor seri berstatus tersedia.
+                    $serialTersedia = $barang->serials()
+                        ->where('status', 'tersedia')
+                        ->lockForUpdate()
+                        ->get();
+
+                    $daftarSerialTersedia = $serialTersedia
+                        ->pluck('nomor_seri')
+                        ->all();
+
+                    // Membandingkan nomor seri tanpa membedakan huruf besar/kecil.
+                    $daftarSerialTersediaMap = array_fill_keys(
+                        array_map('strtolower', $daftarSerialTersedia),
+                        true
+                    );
+
+                    // Memastikan nomor seri yang ditemukan valid.
+                    $serialTidakValid = array_filter(
+                        $serialDitemukan,
+                        fn ($serial) => !isset(
+                            $daftarSerialTersediaMap[strtolower($serial)]
+                        )
+                    );
+
+                    if (count($serialTidakValid) > 0) {
+                        throw ValidationException::withMessages([
+                            "catatan.$index.nomor_seri_ditemukan" => [
+                                'Terdapat nomor seri yang tidak terdaftar atau tidak berstatus tersedia untuk barang ini.',
+                            ],
+                        ]);
+                    }
+
+                    // Membandingkan nomor seri yang tersedia dengan yang ditemukan.
+                    $serialDitemukanMap = array_fill_keys(
+                        array_map('strtolower', $serialDitemukan),
+                        true
+                    );
+
+                    $serialTidakDitemukan = array_values(
+                        array_filter(
+                            $daftarSerialTersedia,
+                            fn ($serial) => !isset(
+                                $serialDitemukanMap[strtolower($serial)]
+                            )
+                        )
+                    );
+
+                    // Jumlah fisik dihitung otomatis dari nomor seri.
+                    $stokFisik = count($serialDitemukan);
+
+                } else {
+
+                    // Barang nonserial tidak boleh menerima nomor seri.
+                    if (!empty($baris['nomor_seri_ditemukan'] ?? [])) {
+                        throw ValidationException::withMessages([
+                            "catatan.$index.nomor_seri_ditemukan" => [
+                                'Barang ini tidak menggunakan nomor seri.',
+                            ],
+                        ]);
+                    }
+
+                    if (!isset($baris['stok_fisik'])) {
+                        throw ValidationException::withMessages([
+                            "catatan.$index.stok_fisik" => [
+                                'Jumlah stok fisik wajib diisi untuk barang tanpa nomor seri.',
+                            ],
+                        ]);
+                    }
+
+                    // Mempertahankan nilai desimal untuk barang nonserial.
+                    $stokFisik = round((float) $baris['stok_fisik'], 3);
+                }
+
+                // Menghitung selisih dengan presisi 3 angka desimal.
+                $selisih = round($stokFisik - $stokSebelum, 3);
+
+                // Menyesuaikan stok jika terdapat selisih.
+                if ($selisih != 0.0) {
                     $barang->stok = $stokFisik;
                     $barang->save();
 
@@ -215,6 +352,8 @@ class StokOpnameController extends Controller
                         'user_id' => $request->user()->id,
                         'jenis_mutasi' => $selisih > 0 ? 'masuk' : 'keluar',
                         'jumlah' => abs($selisih),
+                        'jumlah_transaksi' => abs($selisih),
+                        'satuan_transaksi' => $barang->satuan_dasar ?: $barang->satuan,
                         'stok_sebelum' => $stokSebelum,
                         'stok_sesudah' => $stokFisik,
                         'keterangan' => sprintf(
@@ -228,6 +367,7 @@ class StokOpnameController extends Controller
                     $jumlahSelisih++;
                 }
 
+                // Menyimpan detail dan riwayat pemeriksaan serial.
                 StokOpnameDetail::create([
                     'stok_opname_id' => $opname->id,
                     'barang_id' => $barang->id,
@@ -237,10 +377,16 @@ class StokOpnameController extends Controller
                     'stok_fisik' => $stokFisik,
                     'selisih' => $selisih,
                     'keterangan' => $baris['keterangan'] ?? null,
+                    'nomor_seri_ditemukan' => $barang->has_serial_number
+                        ? $serialDitemukan
+                        : null,
+                    'nomor_seri_tidak_ditemukan' => $barang->has_serial_number
+                        ? $serialTidakDitemukan
+                        : null,
                 ]);
             }
 
-            // Tandai periode sebagai selesai setelah seluruh detail tersimpan.
+            // Menyelesaikan periode stok opname.
             $opname->update([
                 'selesai_pada' => now(),
                 'status' => 'selesai',

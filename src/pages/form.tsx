@@ -22,14 +22,6 @@ import { useAuth } from "../auth";
 
 import { apiRequest } from "../api";
 
-
-
-const BACKEND_DUKUNG_MEREK_MODEL = false;
-
-const LOKASI_TETAP = "Tempat Penyimpanan";
-
-
-
 const panggil = <T,>(
 
   path: string,
@@ -60,8 +52,6 @@ const panggil = <T,>(
 
   );
 
-
-
 const bukaData = <T,>(raw: unknown): T =>
 
   (raw && typeof raw === "object" && "data" in raw
@@ -69,8 +59,6 @@ const bukaData = <T,>(raw: unknown): T =>
     ? (raw as { data: T }).data
 
     : raw) as T;
-
-
 
 const ambil = (
 
@@ -94,21 +82,17 @@ const ambil = (
 
 };
 
-
-
 type Errors = Partial<
 
   Record<
 
-    "kode" | "nama" | "kategori" | "stok" | "minimum",
+    "kode" | "nama" | "kategori" | "minimum" | "satuan" | "serial",
 
     string
 
   >
 
 >;
-
-
 
 const FIELD_API: Record<string, keyof Errors> = {
 
@@ -118,13 +102,13 @@ const FIELD_API: Record<string, keyof Errors> = {
 
   kategori_barang_id: "kategori",
 
-  stok: "stok",
+  satuan_dasar: "satuan",
+  satuan_pembelian: "satuan",
+  has_serial_number: "serial",
 
   stok_minimum: "minimum",
 
 };
-
-
 
 function bacaErrorApi(
 
@@ -136,8 +120,6 @@ function bacaErrorApi(
 
   let pesan = "Data gagal disimpan.";
 
-
-
   if (err && typeof err === "object") {
 
     const o = err as {
@@ -148,18 +130,19 @@ function bacaErrorApi(
 
     };
 
-
-
     if (typeof o.message === "string" && o.message) {
+
       pesan = o.message;
 
       if (/already been taken|already exists|duplicate|kode barang.*(sudah|telah).*(digunakan|terdaftar)/i.test(o.message)) {
+
         pesan = "Kode barang sudah digunakan. Silakan gunakan kode barang lain.";
+
         fields.kode = pesan;
+
       }
+
     }
-
-
 
     if (o.errors && typeof o.errors === "object") {
 
@@ -177,13 +160,9 @@ function bacaErrorApi(
 
           : String(v ?? "");
 
-
-
         if (f && teks) fields[f] = teks;
 
       }
-
-
 
       if (Object.keys(fields).length > 0) {
 
@@ -197,13 +176,9 @@ function bacaErrorApi(
 
   }
 
-
-
   return { pesan, fields };
 
 }
-
-
 
 interface Kategori {
 
@@ -213,8 +188,6 @@ interface Kategori {
 
 }
 
-
-
 interface Opsi {
 
   value: string;
@@ -223,25 +196,9 @@ interface Opsi {
 
 }
 
-
-
 const opsiSatuan = [
-
-  "Unit",
-
-  "Pcs",
-
-  "Roll",
-
-  "Box",
-
-  "Set",
-
-  "Meter",
-
+  "Unit", "Pcs", "Meter", "Roll", "Box", "Set", "Buah", "Batang", "Lembar",
 ];
-
-
 
 const tips = [
 
@@ -253,11 +210,7 @@ const tips = [
 
 ];
 
-
-
 const KEY_TERPILIH = "simpera-barang-terpilih";
-
-
 
 function bacaKodeTerpilih(): string | null {
 
@@ -273,15 +226,11 @@ function bacaKodeTerpilih(): string | null {
 
 }
 
-
-
 function kembali() {
 
   window.history.back();
 
 }
-
-
 
 function Field({
 
@@ -315,11 +264,7 @@ function Field({
 
       </p>
 
-
-
       {children}
-
-
 
       {error ? (
 
@@ -348,8 +293,6 @@ function Field({
   );
 
 }
-
-
 
 function TextInput({
 
@@ -419,8 +362,6 @@ function TextInput({
 
 }
 
-
-
 function SelectInput({
 
   value,
@@ -487,8 +428,6 @@ function SelectInput({
 
         )}
 
-
-
         {options.map((o) => (
 
           <option key={o.value} value={o.value}>
@@ -500,8 +439,6 @@ function SelectInput({
         ))}
 
       </select>
-
-
 
       <ChevronDown
 
@@ -516,8 +453,6 @@ function SelectInput({
   );
 
 }
-
-
 
 function SectionHeading({
 
@@ -551,8 +486,6 @@ function SectionHeading({
 
       </div>
 
-
-
       <div className="flex min-w-px flex-[1_0_0] flex-col items-start gap-[3px] overflow-clip font-normal not-italic leading-[normal]">
 
         <p className="shrink-0 whitespace-nowrap text-[15px] text-[#172b4d]">
@@ -560,8 +493,6 @@ function SectionHeading({
           {title}
 
         </p>
-
-
 
         <p className="w-full shrink-0 text-[11px] text-[#64748b]">
 
@@ -577,8 +508,6 @@ function SectionHeading({
 
 }
 
-
-
 function Card({ children }: { children: ReactNode }) {
 
   return (
@@ -592,8 +521,6 @@ function Card({ children }: { children: ReactNode }) {
   );
 
 }
-
-
 
 function Row({ children }: { children: ReactNode }) {
 
@@ -609,11 +536,7 @@ function Row({ children }: { children: ReactNode }) {
 
 }
 
-
-
 type StatusMuat = "memuat" | "siap" | "gagal";
-
-
 
 export default function FormTambahEditBarangScreen() {
 
@@ -623,13 +546,9 @@ export default function FormTambahEditBarangScreen() {
 
     String(user?.role ?? "").toLowerCase() === "admin";
 
-
-
   const [kodeTerpilih] = useState(bacaKodeTerpilih);
 
   const modeEdit = kodeTerpilih !== null;
-
-
 
   const [barangId, setBarangId] = useState<string | null>(null);
 
@@ -639,8 +558,6 @@ export default function FormTambahEditBarangScreen() {
 
   );
 
-
-
   const [daftarKategori, setDaftarKategori] = useState<Kategori[]>([]);
 
   const [statusKategori, setStatusKategori] =
@@ -648,8 +565,6 @@ export default function FormTambahEditBarangScreen() {
     useState<StatusMuat>("memuat");
 
   const [percobaanKategori, setPercobaanKategori] = useState(0);
-
-
 
   const [kategoriId, setKategoriId] = useState("");
 
@@ -663,25 +578,19 @@ export default function FormTambahEditBarangScreen() {
 
   const [errorKategoriBaru, setErrorKategoriBaru] = useState("");
 
-
-
   const [kode, setKode] = useState("");
 
   const [nama, setNama] = useState("");
 
-  const [satuan, setSatuan] = useState("Unit");
+  const [satuanDasar, setSatuanDasar] = useState("Unit");
 
-  const [merek, setMerek] = useState("");
+  const [satuanPembelian, setSatuanPembelian] = useState("Unit");
 
-  const [model, setModel] = useState("");
+  const [hasSerialNumber, setHasSerialNumber] = useState(false);
 
   const [deskripsi, setDeskripsi] = useState("");
 
-  const [stok, setStok] = useState("0");
-
   const [minimum, setMinimum] = useState("5");
-
-
 
   const [errors, setErrors] = useState<Errors>({});
 
@@ -691,13 +600,9 @@ export default function FormTambahEditBarangScreen() {
 
   const [toast, setToast] = useState("");
 
-
-
   useEffect(() => {
 
     if (!toast) return;
-
-
 
     const t = setTimeout(() => setToast(""), 3000);
 
@@ -705,15 +610,11 @@ export default function FormTambahEditBarangScreen() {
 
   }, [toast]);
 
-
-
   useEffect(() => {
 
     let batal = false;
 
     setStatusKategori("memuat");
-
-
 
     panggil<unknown>("/kategori-barang")
 
@@ -721,11 +622,7 @@ export default function FormTambahEditBarangScreen() {
 
         if (batal) return;
 
-
-
         const data = bukaData<unknown>(raw);
-
-
 
         const hasil: Kategori[] = (
 
@@ -739,13 +636,9 @@ export default function FormTambahEditBarangScreen() {
 
         }));
 
-
-
         setDaftarKategori(hasil);
 
         setStatusKategori("siap");
-
-
 
         if (!modeEdit && hasil.length > 0) {
 
@@ -761,8 +654,6 @@ export default function FormTambahEditBarangScreen() {
 
       });
 
-
-
     return () => {
 
       batal = true;
@@ -771,122 +662,97 @@ export default function FormTambahEditBarangScreen() {
 
   }, [percobaanKategori, modeEdit]);
 
-
-
   useEffect(() => {
-
     if (kodeTerpilih === null) return;
-
-
 
     let batal = false;
 
     setStatusBarang("memuat");
 
-
-
-    panggil<unknown>("/barang")
-
-      .then((raw) => {
+    const muatDetailBarang = async () => {
+      try {
+        // Backend mendukung pencarian berdasarkan kode/nama barang.
+        const rawDaftar = await panggil<unknown>(
+          `/barang?search=${encodeURIComponent(kodeTerpilih)}`,
+        );
 
         if (batal) return;
 
+        const dataDaftar = bukaData<unknown>(rawDaftar);
+        const daftar = Array.isArray(dataDaftar) ? dataDaftar : [];
 
-
-        const data = bukaData<unknown>(raw);
-
-        const daftar = Array.isArray(data) ? data : [];
-
-
-
-        const b = daftar.find(
-
+        const barangDitemukan = daftar.find(
           (item) =>
-
             item &&
-
             typeof item === "object" &&
-
             ambil(
-
               item as Record<string, unknown>,
-
               "kode_barang",
-
               "kode",
-
             ) === kodeTerpilih,
-
         ) as Record<string, unknown> | undefined;
 
+        const idDitemukan = barangDitemukan
+          ? ambil(barangDitemukan, "id")
+          : "";
 
-
-        if (!b) {
-
-          throw new Error("Barang tidak ditemukan.");
-
+        if (!idDitemukan) {
+          throw new Error("Barang tidak ditemukan atau sudah diarsipkan.");
         }
 
+        // Endpoint detail memuat relasi dan data barang lengkap dari backend.
+        const rawDetail = await panggil<unknown>(
+          `/barang/${encodeURIComponent(idDitemukan)}`,
+        );
 
+        if (batal) return;
 
-        const satuanApi = ambil(b, "satuan");
+        const dataDetail = bukaData<unknown>(rawDetail);
 
+        if (!dataDetail || typeof dataDetail !== "object") {
+          throw new Error("Detail barang tidak valid.");
+        }
 
+        const b = dataDetail as Record<string, unknown>;
+        const satuanDasarApi =
+          ambil(b, "satuan_dasar", "satuan") || "Unit";
+        const satuanPembelianApi =
+          ambil(b, "satuan_pembelian") || satuanDasarApi;
 
-        setBarangId(ambil(b, "id") || null);
-
+        setBarangId(ambil(b, "id") || idDitemukan);
         setKode(ambil(b, "kode_barang", "kode"));
-
         setNama(ambil(b, "nama_barang", "nama"));
-
-        setKategoriId(
-
-          ambil(b, "kategori_barang_id", "kategori_id"),
-
-        );
-
-
-
-        setSatuan(
-
+        setKategoriId(ambil(b, "kategori_barang_id", "kategori_id"));
+        setSatuanDasar(
           opsiSatuan.find(
-
-            (o) => o.toLowerCase() === satuanApi.toLowerCase(),
-
+            (o) => o.toLowerCase() === satuanDasarApi.toLowerCase(),
           ) ?? "Unit",
-
         );
-
-
-
-        setStok(ambil(b, "stok") || "0");
-
+        setSatuanPembelian(
+          opsiSatuan.find(
+            (o) => o.toLowerCase() === satuanPembelianApi.toLowerCase(),
+          ) ?? "Unit",
+        );
+        setHasSerialNumber(
+          b.has_serial_number === true ||
+            b.has_serial_number === 1 ||
+            b.has_serial_number === "1" ||
+            b.has_serial_number === "true",
+        );
         setMinimum(ambil(b, "stok_minimum", "minimum") || "0");
-
         setDeskripsi(ambil(b, "deskripsi"));
-
-
-
         setStatusBarang("siap");
-
-      })
-
-      .catch(() => {
-
+      } catch {
         if (!batal) setStatusBarang("gagal");
-
-      });
-
-
-
-    return () => {
-
-      batal = true;
-
+      }
     };
 
-  }, [kodeTerpilih]);
+    void muatDetailBarang();
 
+    return () => {
+      batal = true;
+    };
+  }, [kodeTerpilih]);
 
 
   const ubah =
@@ -899,8 +765,6 @@ export default function FormTambahEditBarangScreen() {
 
       setDirty(true);
 
-
-
       if (field) {
 
         setErrors((e) => ({ ...e, [field]: undefined }));
@@ -910,30 +774,11 @@ export default function FormTambahEditBarangScreen() {
     };
 
 
-
-  const ubahKode = (v: string) => {
-
-    setKode(v.toUpperCase());
-
-    setDirty(true);
-
-    setErrors((e) => ({ ...e, kode: undefined }));
-
-  };
-
-
-
-  const langkah1Lengkap =
-
-    kode.trim() !== "" && nama.trim() !== "";
-
-
+  const langkah1Lengkap = nama.trim() !== "";
 
   const langkah2Lengkap =
 
-    langkah1Lengkap && stok !== "" && minimum !== "";
-
-
+    langkah1Lengkap && minimum !== "";
 
   const langkah = [
 
@@ -953,7 +798,7 @@ export default function FormTambahEditBarangScreen() {
 
       no: 2,
 
-      label: "Stok & lokasi",
+      label: "Pengaturan stok",
 
       aktif: langkah1Lengkap,
 
@@ -975,39 +820,18 @@ export default function FormTambahEditBarangScreen() {
 
   ];
 
-
-
   const simpan = async () => {
 
     if (menyimpan) return;
 
-
-
     const e: Errors = {};
-
-    const kodeBersih = kode.trim();
-
-    const stokNum = Number(stok);
-
     const minNum = Number(minimum);
-
-
-
-    if (!kodeBersih) {
-
-      e.kode = "Kode barang wajib diisi.";
-
-    }
-
-
 
     if (!nama.trim()) {
 
       e.nama = "Nama barang wajib diisi.";
 
     }
-
-
 
     if (
 
@@ -1020,8 +844,6 @@ export default function FormTambahEditBarangScreen() {
       e.kategori = "Pilih kategori barang.";
 
     }
-
-
 
     if (
 
@@ -1043,41 +865,24 @@ export default function FormTambahEditBarangScreen() {
 
     }
 
-
-
     if (
-
-      !modeEdit &&
-
-      (stok === "" || !Number.isInteger(stokNum) || stokNum < 0)
-
-    ) {
-
-      e.stok = "Isi dengan angka bulat, minimal 0.";
-
-    }
-
-
-
-    if (
-
       minimum === "" ||
-
-      !Number.isInteger(minNum) ||
-
-      minNum < 0
-
+      !Number.isFinite(minNum) ||
+      minNum < 0 ||
+      !/^\d+(\.\d{1,3})?$/.test(minimum)
     ) {
-
-      e.minimum = "Isi dengan angka bulat, minimal 0.";
-
+      e.minimum = "Isi angka minimal 0 dengan maksimal 3 angka desimal.";
     }
 
+    if (hasSerialNumber && satuanDasar !== satuanPembelian) {
+      e.satuan = "Barang dengan nomor seri wajib menggunakan satuan dasar dan satuan pembelian yang sama.";
+    }
 
+    if (satuanDasar !== satuanPembelian && !(satuanPembelian === "Roll" && satuanDasar === "Meter")) {
+      e.satuan = "Kombinasi satuan hanya mendukung satuan yang sama atau pembelian Roll dengan satuan dasar Meter.";
+    }
 
     setErrors(e);
-
-
 
     if (Object.keys(e).length > 0) {
 
@@ -1091,8 +896,6 @@ export default function FormTambahEditBarangScreen() {
 
     }
 
-
-
     if (modeEdit && !barangId) {
 
       setToast(
@@ -1105,17 +908,11 @@ export default function FormTambahEditBarangScreen() {
 
     }
 
-
-
     let kategoriDipilih: string | number = kategoriId;
-
-
 
     if (tambahKategoriBaru && isAdmin && !modeEdit) {
 
       setMenyimpan(true);
-
-
 
       try {
 
@@ -1135,11 +932,7 @@ export default function FormTambahEditBarangScreen() {
 
         );
 
-
-
         const dataKategori = bukaData<unknown>(rawKategori);
-
-
 
         const kategoriTersimpan =
 
@@ -1153,8 +946,6 @@ export default function FormTambahEditBarangScreen() {
 
             : null;
 
-
-
         if (!kategoriTersimpan?.id) {
 
           throw new Error(
@@ -1164,8 +955,6 @@ export default function FormTambahEditBarangScreen() {
           );
 
         }
-
-
 
         const kategoriBaru: Kategori = {
 
@@ -1178,8 +967,6 @@ export default function FormTambahEditBarangScreen() {
             namaKategoriBaru.trim(),
 
         };
-
-
 
         setDaftarKategori((daftar) => [...daftar, kategoriBaru]);
 
@@ -1205,8 +992,6 @@ export default function FormTambahEditBarangScreen() {
 
             : "Kategori gagal disimpan.";
 
-
-
         setErrorKategoriBaru(pesan);
 
         setToast(pesan);
@@ -1219,8 +1004,6 @@ export default function FormTambahEditBarangScreen() {
 
     }
 
-
-
     if (!kategoriDipilih) {
 
       setMenyimpan(false);
@@ -1231,49 +1014,23 @@ export default function FormTambahEditBarangScreen() {
 
     }
 
-
-
     const idKategori = Number.isNaN(Number(kategoriDipilih))
 
       ? kategoriDipilih
 
       : Number(kategoriDipilih);
 
-
-
-    const tambahan = BACKEND_DUKUNG_MEREK_MODEL
-
-      ? { merek: merek.trim(), model: model.trim() }
-
-      : {};
-
-
-
     const dasar = {
-
-      kode_barang: kodeBersih,
-
       nama_barang: nama.trim(),
-
       kategori_barang_id: idKategori,
-
-      satuan: satuan.toLowerCase(),
-
-      lokasi: LOKASI_TETAP,
-
+      satuan_dasar: satuanDasar,
+      satuan_pembelian: satuanPembelian === satuanDasar ? null : satuanPembelian,
+      has_serial_number: hasSerialNumber,
       stok_minimum: minNum,
-
       deskripsi: deskripsi.trim() || null,
-
-      ...tambahan,
-
     };
 
-
-
     setMenyimpan(true);
-
-
 
     try {
 
@@ -1291,21 +1048,13 @@ export default function FormTambahEditBarangScreen() {
 
       } else {
 
-        await panggil("/barang", "POST", {
-
-          ...dasar,
-
-          stok: stokNum,
-
-        });
+        await panggil("/barang", "POST", dasar);
 
       }
 
     } catch (err) {
 
       const { pesan, fields } = bacaErrorApi(err);
-
-
 
       setErrors((cur) => ({ ...cur, ...fields }));
 
@@ -1317,15 +1066,11 @@ export default function FormTambahEditBarangScreen() {
 
     }
 
-
-
     setMenyimpan(false);
-
-
 
     try {
 
-      sessionStorage.setItem(KEY_TERPILIH, kodeBersih);
+      if (modeEdit) sessionStorage.setItem(KEY_TERPILIH, kode);
 
     } catch {
 
@@ -1333,53 +1078,21 @@ export default function FormTambahEditBarangScreen() {
 
     }
 
-
-
-    const adaMerekModel =
-
-      merek.trim() !== "" || model.trim() !== "";
-
-
-
-    const catatan =
-
-      !BACKEND_DUKUNG_MEREK_MODEL && adaMerekModel
-
-        ? " Merek dan tipe/model belum tersimpan karena backend belum mendukung kolomnya."
-
-        : "";
-
-
-
     setDirty(false);
-
-
-
     setToast(
-
-      (modeEdit
-
+      modeEdit
         ? "Perubahan barang berhasil disimpan."
-
-        : "Barang baru berhasil disimpan.") + catatan,
-
+        : "Barang baru berhasil disimpan. Kode barang dibuat otomatis oleh sistem.",
     );
-
-
-
-    setTimeout(kembali, catatan ? 2500 : 900);
+    setTimeout(kembali, 900);
 
   };
-
-
 
   const batal = () => {
 
     kembali();
 
   };
-
-
 
   const opsiKategori: Opsi[] = [
 
@@ -1409,23 +1122,11 @@ export default function FormTambahEditBarangScreen() {
 
   ];
 
-
-
-  const hintMerekModel = BACKEND_DUKUNG_MEREK_MODEL
-
-    ? "Opsional."
-
-    : "Opsional. Belum tersimpan ke server.";
-
-
-
   return (
 
     <div className="relative flex size-full items-start bg-[#f3f6fa]">
 
       <Sidebar active="Master Barang" />
-
-
 
       <div className="relative flex min-h-[1040px] min-w-px flex-[1_0_0] flex-col items-start overflow-clip">
 
@@ -1437,8 +1138,6 @@ export default function FormTambahEditBarangScreen() {
 
           </p>
 
-
-
           <p className="shrink-0 text-[12px] font-normal text-[#64748b]">
 
             {user?.nama} · {user?.role}
@@ -1446,8 +1145,6 @@ export default function FormTambahEditBarangScreen() {
           </p>
 
         </div>
-
-
 
         <div className="flex w-full shrink-0 flex-col items-start gap-[24px] overflow-clip p-[32px]">
 
@@ -1461,8 +1158,6 @@ export default function FormTambahEditBarangScreen() {
 
               </p>
 
-
-
               <p className="w-full shrink-0 text-[14px] text-[#64748b]">
 
                 Lengkapi atau perbarui data master barang. Kolom bertanda * wajib diisi.
@@ -1470,8 +1165,6 @@ export default function FormTambahEditBarangScreen() {
               </p>
 
             </div>
-
-
 
             <button
 
@@ -1495,8 +1188,6 @@ export default function FormTambahEditBarangScreen() {
 
           </div>
 
-
-
           {modeEdit && statusBarang !== "siap" ? (
 
             <Card>
@@ -1510,8 +1201,6 @@ export default function FormTambahEditBarangScreen() {
                   : "Data barang tidak dapat dimuat."}
 
               </p>
-
-
 
               {statusBarang === "gagal" && (
 
@@ -1571,8 +1260,6 @@ export default function FormTambahEditBarangScreen() {
 
                     </div>
 
-
-
                     <p
 
                       className={`shrink-0 whitespace-nowrap text-[12px] not-italic leading-[normal] ${
@@ -1590,8 +1277,6 @@ export default function FormTambahEditBarangScreen() {
                       {l.label}
 
                     </p>
-
-
 
                     {l.garis !== undefined && (
 
@@ -1613,8 +1298,6 @@ export default function FormTambahEditBarangScreen() {
 
               </div>
 
-
-
               <div className="flex w-full shrink-0 items-start gap-[16px]">
 
                 <div className="flex min-w-px flex-[1_0_0] flex-col items-start gap-[16px]">
@@ -1631,38 +1314,16 @@ export default function FormTambahEditBarangScreen() {
 
                     />
 
-
-
                     <Row>
-
+                      {modeEdit && (
+                        <Field
+                          label="Kode barang"
+                          hint="Kode dibuat otomatis oleh sistem dan tidak dapat diubah."
+                        >
+                          <TextInput value={kode} readOnly />
+                        </Field>
+                      )}
                       <Field
-
-                        label="Kode barang *"
-
-                        hint="Isi kode yang unik, contoh: NET-AP-019."
-
-                        error={errors.kode}
-
-                      >
-
-                        <TextInput
-
-                          value={kode}
-
-                          onChange={ubahKode}
-
-                          placeholder="Contoh: NET-AP-019"
-
-                          error={errors.kode}
-
-                        />
-
-                      </Field>
-
-
-
-                      <Field
-
                         label="Nama barang *"
 
                         error={errors.nama}
@@ -1684,8 +1345,6 @@ export default function FormTambahEditBarangScreen() {
                       </Field>
 
                     </Row>
-
-
 
                     <Row>
 
@@ -1725,8 +1384,6 @@ export default function FormTambahEditBarangScreen() {
 
                               if (!isAdmin || modeEdit) return;
 
-
-
                               setTambahKategoriBaru(true);
 
                               setNamaKategoriBaru("");
@@ -1748,8 +1405,6 @@ export default function FormTambahEditBarangScreen() {
                               return;
 
                             }
-
-
 
                             setTambahKategoriBaru(false);
 
@@ -1785,8 +1440,6 @@ export default function FormTambahEditBarangScreen() {
 
                         />
 
-
-
                         {tambahKategoriBaru && isAdmin && !modeEdit && (
 
                           <div className="mt-3 flex w-full flex-col gap-3 rounded-lg border border-[#dce4ee] bg-[#f8fafc] p-3">
@@ -1796,8 +1449,6 @@ export default function FormTambahEditBarangScreen() {
                               Tambah kategori baru
 
                             </p>
-
-
 
                             <div className="flex flex-col gap-1">
 
@@ -1829,8 +1480,6 @@ export default function FormTambahEditBarangScreen() {
 
                             </div>
 
-
-
                             <div className="flex flex-col gap-1">
 
                               <label className="text-[12px] text-[#172b4d]">
@@ -1859,8 +1508,6 @@ export default function FormTambahEditBarangScreen() {
 
                             </div>
 
-
-
                             {errorKategoriBaru && (
 
                               <p className="text-[11px] text-[#c2413a]">
@@ -1870,8 +1517,6 @@ export default function FormTambahEditBarangScreen() {
                               </p>
 
                             )}
-
-
 
                             <button
 
@@ -1901,8 +1546,6 @@ export default function FormTambahEditBarangScreen() {
 
                         )}
 
-
-
                         {statusKategori === "gagal" && (
 
                           <button
@@ -1927,79 +1570,44 @@ export default function FormTambahEditBarangScreen() {
 
                       </Field>
 
-
-
-                      <Field label="Satuan">
-
+                      <Field label="Satuan dasar *" error={errors.satuan} hint="Satuan yang digunakan untuk menyimpan stok." >
                         <SelectInput
-
-                          value={satuan}
-
-                          onChange={ubah(setSatuan)}
-
-                          options={opsiSatuan.map((s) => ({
-
-                            value: s,
-
-                            label: s,
-
-                          }))}
-
+                          value={satuanDasar}
+                          onChange={(value) => {
+                            ubah(setSatuanDasar, "satuan")(value);
+                            if (satuanPembelian === satuanDasar) setSatuanPembelian(value);
+                          }}
+                          options={opsiSatuan.map((s) => ({ value: s, label: s }))}
                         />
-
+                      </Field>
+                      <Field label="Satuan pembelian" hint="Pilih sama dengan satuan dasar, atau Roll jika satuan dasar Meter.">
+                        <SelectInput
+                          value={satuanPembelian}
+                          onChange={ubah(setSatuanPembelian, "satuan")}
+                          options={opsiSatuan.map((s) => ({ value: s, label: s }))}
+                        />
                       </Field>
 
                     </Row>
 
-
-
-                    <Row>
-
-                      <Field
-
-                        label="Merek"
-
-                        hint={hintMerekModel}
-
-                      >
-
-                        <TextInput
-
-                          value={merek}
-
-                          onChange={ubah(setMerek)}
-
-                          placeholder="Contoh: Ubiquiti"
-
-                        />
-
-                      </Field>
-
-
-
-                      <Field
-
-                        label="Tipe / model"
-
-                        hint={hintMerekModel}
-
-                      >
-
-                        <TextInput
-
-                          value={model}
-
-                          onChange={ubah(setModel)}
-
-                          placeholder="Contoh: UniFi U6+"
-
-                        />
-
-                      </Field>
-
-                    </Row>
-
-
+                    <div className="flex w-full items-center justify-between rounded-lg border border-[#dce4ee] bg-[#f8fafc] px-4 py-3">
+                      <div className="pr-4">
+                        <p className="text-[12px] font-medium text-[#172b4d]">Barang menggunakan nomor seri</p>
+                        <p className="mt-1 text-[11px] text-[#64748b]">Aktifkan jika setiap unit wajib dicatat dengan nomor seri unik.</p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={hasSerialNumber}
+                        onChange={(event) => {
+                          setHasSerialNumber(event.target.checked);
+                          setDirty(true);
+                          setErrors((current) => ({ ...current, serial: undefined }));
+                          if (event.target.checked && satuanPembelian !== satuanDasar) setSatuanPembelian(satuanDasar);
+                        }}
+                        className="size-4 accent-[#1769e0]"
+                      />
+                    </div>
+                    {errors.serial && <p className="text-[11px] text-[#c2413a]">{errors.serial}</p>}
 
                     <div className="flex w-full shrink-0 flex-col items-start gap-[7px]">
 
@@ -2008,8 +1616,6 @@ export default function FormTambahEditBarangScreen() {
                         Deskripsi
 
                       </p>
-
-
 
                       <textarea
 
@@ -2031,109 +1637,31 @@ export default function FormTambahEditBarangScreen() {
 
                   </Card>
 
-
-
                   <Card>
 
                     <SectionHeading
-
                       icon={PackageSearch}
-
-                      title="Stok & lokasi"
-
-                      desc="Atur saldo awal dan ambang minimum stok."
-
+                      title="Pengaturan stok"
+                      desc="Tentukan batas minimum persediaan. Stok aktual dicatat melalui transaksi barang masuk, barang keluar, dan stok opname."
                     />
-
-
-
                     <Row>
-
                       <Field
-
-                        label="Stok awal *"
-
-                        hint={
-
-                          modeEdit
-
-                            ? "Stok diubah lewat menu Barang Masuk / Keluar."
-
-                            : "Periksa pencatatan transaksi stok awal pada backend."
-
-                        }
-
-                        error={errors.stok}
-
-                      >
-
-                        <TextInput
-
-                          type="number"
-
-                          value={stok}
-
-                          onChange={ubah(setStok, "stok")}
-
-                          readOnly={modeEdit}
-
-                          error={errors.stok}
-
-                        />
-
-                      </Field>
-
-
-
-                      <Field
-
                         label="Stok minimum *"
-
-                        hint="Sistem memberi peringatan saat stok ≤ nilai ini."
-
+                        hint="Sistem memberi peringatan saat stok ≤ nilai ini. Maksimal 3 angka desimal."
                         error={errors.minimum}
-
                       >
-
                         <TextInput
-
                           type="number"
-
                           value={minimum}
-
                           onChange={ubah(setMinimum, "minimum")}
-
                           error={errors.minimum}
-
                         />
-
                       </Field>
-
-                    </Row>
-
-
-
-                    <Row>
-
-                      <Field label="Lokasi penyimpanan">
-
-                        <TextInput
-
-                          value={LOKASI_TETAP}
-
-                          readOnly
-
-                        />
-
-                      </Field>
-
                     </Row>
 
                   </Card>
 
                 </div>
-
-
 
                 <div className="relative flex w-[300px] shrink-0 flex-col items-start gap-[16px]">
 
@@ -2147,8 +1675,6 @@ export default function FormTambahEditBarangScreen() {
 
                       </div>
 
-
-
                       <p className="shrink-0 whitespace-nowrap text-[12px] leading-[normal] text-[#0e4fab]">
 
                         Panduan singkat
@@ -2156,8 +1682,6 @@ export default function FormTambahEditBarangScreen() {
                       </p>
 
                     </div>
-
-
 
                     {tips.map((t) => (
 
@@ -2175,8 +1699,6 @@ export default function FormTambahEditBarangScreen() {
 
                         </p>
 
-
-
                         <p className="min-w-px flex-[1_0_0] text-[10px] leading-[1.5] text-[#0e4fab]">
 
                           {t}
@@ -2193,8 +1715,6 @@ export default function FormTambahEditBarangScreen() {
 
               </div>
 
-
-
               <div className="flex w-full shrink-0 items-center justify-between overflow-clip pt-[4px]">
 
                 <p className="shrink-0 whitespace-nowrap text-[11px] font-normal not-italic leading-[normal] text-[#64748b]">
@@ -2206,8 +1726,6 @@ export default function FormTambahEditBarangScreen() {
                     : "Data belum disimpan"}
 
                 </p>
-
-
 
                 <div className="flex shrink-0 items-start gap-[9px] overflow-clip">
 
@@ -2229,8 +1747,6 @@ export default function FormTambahEditBarangScreen() {
 
                   </button>
 
-
-
                   <button
 
                     type="button"
@@ -2244,8 +1760,6 @@ export default function FormTambahEditBarangScreen() {
                   >
 
                     <Save size={16} className="shrink-0" />
-
-
 
                     <span className="shrink-0 whitespace-nowrap text-[14px] leading-[normal]">
 
@@ -2274,8 +1788,6 @@ export default function FormTambahEditBarangScreen() {
         </div>
 
       </div>
-
-
 
       {toast && (
 

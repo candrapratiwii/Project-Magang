@@ -24,11 +24,25 @@ interface BarangApi {
   satuan: string;
   stok: number;
   stok_minimum: number;
+  has_serial_number?: boolean;
+  satuan_dasar?: string;
 }
 
 interface ResponsBarang {
   message: string;
   data: BarangApi[];
+}
+
+interface BarangSerialApi {
+  id: number;
+  barang_id: number;
+  nomor_seri: string;
+  status: string;
+}
+
+interface ResponsDetailBarang {
+  message: string;
+  data: BarangApi & { serials?: BarangSerialApi[] };
 }
 
 interface MutasiApi {
@@ -54,6 +68,7 @@ interface Item {
   nama: string;
   satuan: string;
   jumlah: number;
+  nomorSeri?: string[];
 }
 
 interface Transaksi {
@@ -91,7 +106,11 @@ const daftarUnit = [
 const DRAF_KEY = "simpera-draf-barang-keluar";
 
 /* ------------------------------ Utilitas ------------------------------ */
-
+function formatJumlah(value: number): string {
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 3,
+  }).format(value);
+}
 function bacaDraf(): Draf | null {
   try {
     const raw = localStorage.getItem(DRAF_KEY);
@@ -304,7 +323,7 @@ function StatusDiserahkan() {
 
 const langkahPanduan = [
   "Pilih unit penerima dan isi nama penerima. Keduanya wajib diisi.",
-  "Pilih barang dari database dan isi jumlahnya. Jumlah tidak boleh melebihi stok tersedia.",
+  "Pilih barang dan isi jumlah sesuai satuan dasar. Untuk barang bernomor seri, pilih nomor seri yang tersedia sesuai jumlah.",
   "Periksa barang terpilih dan total transaksi. Hapus barang yang salah dengan tombol X.",
   "Klik Simpan draf jika belum selesai. Draf disimpan di perangkat ini.",
   "Klik Simpan transaksi jika sudah benar. Stok berkurang dan mutasi tersimpan di database.",
@@ -341,6 +360,9 @@ export default function BarangKeluarScreen() {
 
   const [pilihBarangId, setPilihBarangId] = useState("");
   const [pilihJumlah, setPilihJumlah] = useState("");
+  const [daftarSerial, setDaftarSerial] = useState<BarangSerialApi[]>([]);
+  const [serialTerpilih, setSerialTerpilih] = useState<string[]>([]);
+  const [memuatSerial, setMemuatSerial] = useState(false);
   const [errItem, setErrItem] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [toast, setToast] = useState("");
@@ -404,24 +426,24 @@ export default function BarangKeluarScreen() {
 
       // Cocokkan draf dengan barang di database.
       setItems((sebelumnya) =>
-        sebelumnya
-          .map((item) => {
-            const cocok = daftar.find(
-              (b) =>
-                b.id === item.barangId ||
-                b.nama_barang === item.nama,
-            );
+        sebelumnya.flatMap((item): Item[] => {
+          const cocok = daftar.find(
+            (b) =>
+              b.id === item.barangId ||
+              b.nama_barang === item.nama,
+          );
 
-            if (!cocok) return null;
+          // Hapus item draf yang sudah tidak ditemukan di database.
+          if (!cocok) return [];
 
-            return {
-              barangId: cocok.id,
-              nama: cocok.nama_barang,
-              satuan: cocok.satuan,
-              jumlah: item.jumlah,
-            };
-          })
-          .filter((item): item is Item => item !== null),
+          return [{
+            barangId: cocok.id,
+            nama: cocok.nama_barang,
+            satuan: cocok.satuan,
+            jumlah: item.jumlah,
+            nomorSeri: item.nomorSeri ?? [],
+          }];
+        }),
       );
     } catch (error) {
       setToast(
@@ -486,6 +508,58 @@ export default function BarangKeluarScreen() {
     void muatRiwayat();
   }, [muatBarang, muatRiwayat]);
 
+  // Ambil daftar nomor seri tersedia dari detail barang yang dipilih.
+  useEffect(() => {
+    const terpilih = barang.find(
+      (item) => String(item.id) === pilihBarangId,
+    );
+
+    setDaftarSerial([]);
+    setSerialTerpilih([]);
+
+    if (!terpilih?.has_serial_number) return;
+
+    let aktif = true;
+
+    const muatSerial = async () => {
+      setMemuatSerial(true);
+      try {
+        const response = await apiRequest<ResponsDetailBarang>(
+          `/barang/${terpilih.id}`,
+        );
+        if (!aktif) return;
+
+        const serials = response.data.serials ?? [];
+        const serialSudahDiForm =
+          items.find((item) => item.barangId === terpilih.id)?.nomorSeri ?? [];
+
+        setDaftarSerial(
+          serials.filter(
+            (serial) =>
+              serial.status === "tersedia" &&
+              !serialSudahDiForm.includes(serial.nomor_seri),
+          ),
+        );
+      } catch (error) {
+        if (aktif) {
+          setErrItem(
+            error instanceof Error
+              ? `Gagal memuat nomor seri: ${error.message}`
+              : "Gagal memuat nomor seri barang.",
+          );
+        }
+      } finally {
+        if (aktif) setMemuatSerial(false);
+      }
+    };
+
+    void muatSerial();
+
+    return () => {
+      aktif = false;
+    };
+  }, [barang, items, pilihBarangId]);
+
   /* ------------------------------ Kelola Item ------------------------------ */
 
   const tambahItem = () => {
@@ -497,13 +571,25 @@ export default function BarangKeluarScreen() {
 
     if (
       !terpilih ||
-      !Number.isInteger(jumlah) ||
+      !Number.isFinite(jumlah) ||
       jumlah <= 0
     ) {
       setErrItem(
-        "Pilih barang dan isi jumlah berupa angka bulat lebih dari 0.",
+        "Pilih barang dan isi jumlah lebih dari 0.",
       );
       return;
+    }
+
+    if (terpilih.has_serial_number) {
+      if (!Number.isInteger(jumlah)) {
+        setErrItem("Jumlah barang dengan nomor seri harus berupa bilangan bulat.");
+        return;
+      }
+
+      if (serialTerpilih.length !== jumlah) {
+        setErrItem(`Pilih tepat ${jumlah} nomor seri yang akan dikeluarkan.`);
+        return;
+      }
     }
 
     const sudahDiForm =
@@ -536,7 +622,7 @@ export default function BarangKeluarScreen() {
       if (sudahAda) {
         return previous.map((item) =>
           item.barangId === terpilih.id
-            ? { ...item, jumlah: item.jumlah + jumlah }
+            ? { ...item, jumlah: item.jumlah + jumlah, nomorSeri: [...(item.nomorSeri ?? []), ...serialTerpilih] }
             : item,
         );
       }
@@ -548,12 +634,15 @@ export default function BarangKeluarScreen() {
           nama: terpilih.nama_barang,
           satuan: terpilih.satuan,
           jumlah,
+          nomorSeri: terpilih.has_serial_number ? [...serialTerpilih] : [],
         },
       ];
     });
 
     setPilihBarangId("");
     setPilihJumlah("");
+    setDaftarSerial([]);
+    setSerialTerpilih([]);
   };
 
   const hapusItem = (barangId: number) => {
@@ -570,6 +659,8 @@ export default function BarangKeluarScreen() {
     setItems([]);
     setPilihBarangId("");
     setPilihJumlah("");
+    setDaftarSerial([]);
+    setSerialTerpilih([]);
     setErrItem("");
     setErrors({});
   };
@@ -639,7 +730,15 @@ export default function BarangKeluarScreen() {
         errorBaru.items = terbaru
           ? `Stok ${item.nama} tidak mencukupi. Tersedia ${terbaru.stok} ${terbaru.satuan}.`
           : `Barang ${item.nama} tidak ditemukan di database.`;
+        break;
+      }
 
+      if (
+        terbaru.has_serial_number &&
+        (!Number.isInteger(item.jumlah) ||
+          (item.nomorSeri ?? []).length !== item.jumlah)
+      ) {
+        errorBaru.items = `Nomor seri untuk ${item.nama} belum sesuai dengan jumlah barang.`;
         break;
       }
     }
@@ -666,12 +765,14 @@ export default function BarangKeluarScreen() {
             .filter(Boolean)
             .join(" | ");
 
-          await apiRequest("/mutasi-stok", {
+          await apiRequest("/barang-keluar", {
             method: "POST",
             body: JSON.stringify({
               barang_id: item.barangId,
-              jenis_mutasi: "keluar",
               jumlah: item.jumlah,
+              ...(item.nomorSeri?.length
+                ? { nomor_seri: item.nomorSeri }
+                : {}),
               keterangan: keteranganMutasi,
             }),
           });
@@ -889,13 +990,18 @@ export default function BarangKeluarScreen() {
                         >
                           <div className="min-w-0 flex-1">
                             <p className="text-[12px] leading-[1.5] text-[#172b4d]">
-                              {item.nama} — {item.jumlah} {item.satuan}
+                            {item.nama} — {formatJumlah(item.jumlah)} {item.satuan}
                             </p>
 
                             <p className="text-[10px] text-[#64748b]">
-                              Stok saat ini: {dataBarang?.stok ?? 0}{" "}
+                            Stok saat ini: {formatJumlah(dataBarang?.stok ?? 0)}{" "}
                               {item.satuan}
                             </p>
+                            {dataBarang?.has_serial_number && (
+                              <p className="text-[10px] text-[#64748b]">
+                                {item.nomorSeri?.length ?? 0} nomor seri dipilih
+                              </p>
+                            )}
                           </div>
 
                           <button
@@ -916,9 +1022,12 @@ export default function BarangKeluarScreen() {
                 <div className="flex w-full flex-wrap items-center gap-[6px]">
                   <select
                     value={pilihBarangId}
-                    onChange={(event) =>
-                      setPilihBarangId(event.target.value)
-                    }
+                    onChange={(event) => {
+                      setPilihBarangId(event.target.value);
+                      setPilihJumlah("");
+                      setSerialTerpilih([]);
+                      setErrItem("");
+                    }}
                     aria-label="Pilih barang"
                     disabled={memuatBarang || menyimpan}
                     className="h-[36px] min-w-0 flex-1 rounded-[8px] border border-[#dce4ee] bg-white px-[8px] text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
@@ -949,10 +1058,68 @@ export default function BarangKeluarScreen() {
                     })}
                   </select>
 
+                  {barang.find((item) => String(item.id) === pilihBarangId)
+                    ?.has_serial_number && (
+                    <div className="flex w-full flex-col gap-[7px] rounded-[8px] border border-[#dce4ee] bg-white p-[10px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-medium text-[#172b4d]">
+                          Pilih nomor seri tersedia
+                        </p>
+                        <span className="text-[10px] text-[#64748b]">
+                          {serialTerpilih.length} dipilih
+                        </span>
+                      </div>
+                      {memuatSerial ? (
+                        <p className="text-[11px] text-[#64748b]">Memuat nomor seri...</p>
+                      ) : daftarSerial.length === 0 ? (
+                        <p className="text-[11px] text-[#c2413a]">
+                          Tidak ada nomor seri berstatus tersedia.
+                        </p>
+                      ) : (
+                        <div className="max-h-[130px] overflow-y-auto">
+                          {daftarSerial.map((serial) => (
+                            <label
+                              key={serial.id}
+                              className="flex cursor-pointer items-center gap-[8px] py-[4px] text-[11px] text-[#172b4d]"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={serialTerpilih.includes(serial.nomor_seri)}
+                                disabled={
+                                  menyimpan ||
+                                  (!serialTerpilih.includes(serial.nomor_seri) &&
+                                    Number(pilihJumlah) > 0 &&
+                                    serialTerpilih.length >= Number(pilihJumlah))
+                                }
+                                onChange={(event) => {
+                                  setSerialTerpilih((previous) =>
+                                    event.target.checked
+                                      ? [...previous, serial.nomor_seri]
+                                      : previous.filter((value) => value !== serial.nomor_seri),
+                                  );
+                                  setErrItem("");
+                                }}
+                              />
+                              {serial.nomor_seri}
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      <p className="text-[10px] text-[#64748b]">
+                        Pilih nomor seri sebanyak jumlah barang yang akan dikeluarkan.
+                      </p>
+                    </div>
+                  )}
+
                   <input
                     type="number"
                     min={1}
-                    step={1}
+                    step={
+                      barang.find((item) => String(item.id) === pilihBarangId)
+                        ?.has_serial_number
+                        ? "1"
+                        : "0.001"
+                    }
                     value={pilihJumlah}
                     onChange={(event) =>
                       setPilihJumlah(event.target.value)
@@ -972,7 +1139,7 @@ export default function BarangKeluarScreen() {
                   <button
                     type="button"
                     onClick={tambahItem}
-                    disabled={memuatBarang || menyimpan}
+                    disabled={memuatBarang || menyimpan || memuatSerial}
                     className="flex h-[36px] shrink-0 items-center gap-[4px] rounded-[8px] border border-[#1769e0] bg-white px-[10px] text-[12px] text-[#1769e0] hover:bg-[#eaf2ff] disabled:opacity-50"
                   >
                     <Plus size={13} />
@@ -1021,7 +1188,7 @@ export default function BarangKeluarScreen() {
                   Total transaksi
                 </p>
                 <p className="text-[13px] text-[#7c3aed]">
-                  {totalJumlah} item · {items.length} jenis
+                  {totalJumlah} unit dasar · {items.length} jenis
                 </p>
               </div>
 

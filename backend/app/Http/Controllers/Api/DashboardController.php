@@ -17,20 +17,20 @@ class DashboardController extends Controller
 
         $totalKategori = KategoriBarang::count();
 
-        $totalStok = (int) Barang::sum('stok');
+        $totalStok = round((float) Barang::sum('stok'), 3);
 
-        $stokMenipis = Barang::where('stok', '<=', 5)
+        $stokMenipis = Barang::whereColumn('stok', '<=', 'stok_minimum')
             ->count();
 
-        $totalBarangMasuk = (int) MutasiStok::where(
+        $totalBarangMasuk = round((float) MutasiStok::where(
             'jenis_mutasi',
             'masuk'
-        )->sum('jumlah');
+        )->sum('jumlah'), 3);
 
-        $totalBarangKeluar = (int) MutasiStok::where(
+        $totalBarangKeluar = round((float) MutasiStok::where(
             'jenis_mutasi',
             'keluar'
-        )->sum('jumlah');
+        )->sum('jumlah'), 3);
 
         $mutasiTerbaru = MutasiStok::with([
             'barang',
@@ -61,7 +61,7 @@ class DashboardController extends Controller
             ->orderBy('kategori_barangs.nama_kategori')
             ->get()
             ->map(function ($kategori) {
-                $kategori->total_stok = (int) $kategori->total_stok;
+                $kategori->total_stok = round((float) $kategori->total_stok, 3);
 
                 return $kategori;
             });
