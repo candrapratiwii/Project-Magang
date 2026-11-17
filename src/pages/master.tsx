@@ -168,6 +168,16 @@ const ITEM_PER_HALAMAN = 5;
 
 const KEY_TERPILIH = "simpera-barang-terpilih";
 
+function formatAngka(value: number | string): string {
+  const angka = Number(value);
+
+  if (!Number.isFinite(angka)) return "0";
+
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 3,
+  }).format(angka);
+}
+
 
 
 const ikonKategori: Record<string, LucideIcon> = {
@@ -1547,7 +1557,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
                         >
 
-                          {b.stok} {b.satuan}
+                          {formatAngka(b.stok)} {b.satuan}
 
                         </p>
 
@@ -1555,7 +1565,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
                         <p className="text-[11px] text-[#64748b]">
 
-                          {b.minimum}
+                          {formatAngka(b.minimum)}
 
                         </p>
 

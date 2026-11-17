@@ -9,6 +9,7 @@ use App\Models\MutasiStok;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class BarangKeluarController extends Controller
@@ -54,6 +55,22 @@ class BarangKeluarController extends Controller
                 'nullable',
                 'string',
             ],
+            'klaster_lokasi' => [
+                'required',
+                'string',
+                'max:150',
+            ],
+            'unit_penerima' => [
+                'required',
+                'string',
+                'max:150',
+            ],
+            'foto' => [
+                'nullable',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:5120',
+            ],
         ]);
 
         // Memastikan nomor seri tidak kosong.
@@ -67,7 +84,11 @@ class BarangKeluarController extends Controller
             }
         }
 
-        $mutasi = DB::transaction(function () use ($validated, $request) {
+        // Simpan foto ke storage/app/public/barang-keluar.
+        $fotoPath = $request->file('foto')?->store('barang-keluar', 'public');
+
+        try {
+            $mutasi = DB::transaction(function () use ($validated, $request, $fotoPath) {
             $barang = Barang::whereKey($validated['barang_id'])
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -176,8 +197,18 @@ class BarangKeluarController extends Controller
                 'stok_sebelum' => $stokSebelum,
                 'stok_sesudah' => $stokSesudah,
                 'keterangan' => $validated['keterangan'] ?? null,
+                'klaster_lokasi' => $validated['klaster_lokasi'],
+                'unit_penerima' => $validated['unit_penerima'],
+                'foto' => $fotoPath,
             ]);
-        });
+            });
+        } catch (\Throwable $exception) {
+            if ($fotoPath) {
+                Storage::disk('public')->delete($fotoPath);
+            }
+
+            throw $exception;
+        }
 
         return response()->json([
             'message' => 'Barang keluar berhasil dicatat.',

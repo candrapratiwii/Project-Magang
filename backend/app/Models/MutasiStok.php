@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 class MutasiStok extends Model
 {
@@ -17,6 +18,13 @@ class MutasiStok extends Model
         'stok_sebelum',
         'stok_sesudah',
         'keterangan',
+        'klaster_lokasi',
+        'unit_penerima',
+        'foto',
+    ];
+
+    protected $appends = [
+        'foto_url',
     ];
 
     protected function casts(): array
@@ -27,6 +35,15 @@ class MutasiStok extends Model
             'stok_sebelum' => 'decimal:3',
             'stok_sesudah' => 'decimal:3',
         ];
+    }
+
+    public function getFotoUrlAttribute(): ?string
+    {
+        if (!$this->foto) {
+            return null;
+        }
+
+        return url(Storage::disk('public')->url($this->foto));
     }
 
     public function barang(): BelongsTo

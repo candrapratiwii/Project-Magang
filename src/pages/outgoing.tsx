@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import {
   Save,
@@ -54,6 +53,10 @@ interface MutasiApi {
   stok_sebelum: number;
   stok_sesudah: number;
   keterangan: string | null;
+  klaster_lokasi?: string | null;
+  unit_penerima?: string | null;
+  foto?: string | null;
+  foto_url?: string | null;
   created_at: string;
   barang?: BarangApi;
 }
@@ -75,14 +78,17 @@ interface Transaksi {
   id: number;
   nomor: string;
   tanggal: string;
+  klaster: string;
   pihak: string;
   jumlah: string;
   namaBarang: string;
   penerima: string;
   keterangan: string;
+  fotoUrl: string | null;
 }
 
 interface Draf {
+  klaster: string;
   unit: string;
   penerima: string;
   keterangan: string;
@@ -90,10 +96,21 @@ interface Draf {
 }
 
 interface Errors {
+  klaster?: string;
   unit?: string;
   penerima?: string;
   items?: string;
 }
+
+const daftarKlaster = [
+  "Kecamatan Abiansemal",
+  "Kecamatan Kuta",
+  "Kecamatan Kuta Selatan",
+  "Kecamatan Kuta Utara",
+  "Kecamatan Mengwi",
+  "Kecamatan Petang",
+  "Pusat Pemerintahan Kabupaten Badung",
+];
 
 const daftarUnit = [
   "Bidang Aplikasi Informatika",
@@ -119,6 +136,7 @@ function bacaDraf(): Draf | null {
     const data = JSON.parse(raw) as Draf;
 
     return {
+      klaster: data.klaster ?? "",
       unit: data.unit ?? "",
       penerima: data.penerima ?? "",
       keterangan: data.keterangan ?? "",
@@ -176,11 +194,13 @@ function unduhCsv(rows: Transaksi[]) {
   const header = [
     "Nomor",
     "Tanggal",
-    "Unit penerima",
-    "Nama penerima",
+    "Klaster lokasi",
+    "Unit Penerima/OPD",
+    "Nama Penerima",
     "Nama barang",
     "Jumlah",
     "Keterangan",
+    "Foto dokumentasi",
   ];
 
   const esc = (value: string) =>
@@ -191,11 +211,13 @@ function unduhCsv(rows: Transaksi[]) {
     ...rows.map((row) => [
       row.nomor,
       row.tanggal,
+      row.klaster,
       row.pihak,
       row.penerima,
       row.namaBarang,
       row.jumlah,
       row.keterangan,
+      row.fotoUrl ?? "",
     ]),
   ]
     .map((row) => row.map(esc).join(";"))
@@ -322,7 +344,7 @@ function StatusDiserahkan() {
 }
 
 const langkahPanduan = [
-  "Pilih unit penerima dan isi nama penerima. Keduanya wajib diisi.",
+  "Pilih klaster lokasi, unit penerima/OPD, lalu isi nama penerima. Semuanya wajib diisi.",
   "Pilih barang dan isi jumlah sesuai satuan dasar. Untuk barang bernomor seri, pilih nomor seri yang tersedia sesuai jumlah.",
   "Periksa barang terpilih dan total transaksi. Hapus barang yang salah dengan tombol X.",
   "Klik Simpan draf jika belum selesai. Draf disimpan di perangkat ini.",
@@ -343,7 +365,9 @@ export default function BarangKeluarScreen() {
 
   const [semua, setSemua] = useState(false);
   const [panduan, setPanduan] = useState(false);
+  const [detailTerpilih, setDetailTerpilih] = useState<Transaksi | null>(null);
 
+  const [klaster, setKlaster] = useState(() => bacaDraf()?.klaster ?? "");
   const [unit, setUnit] = useState(() => bacaDraf()?.unit ?? "");
   const [penerima, setPenerima] = useState(
     () => bacaDraf()?.penerima ?? "",
@@ -351,6 +375,7 @@ export default function BarangKeluarScreen() {
   const [keterangan, setKeterangan] = useState(
     () => bacaDraf()?.keterangan ?? "",
   );
+  const [foto, setFoto] = useState<File | null>(null);
   const [items, setItems] = useState<Item[]>(
     () => bacaDraf()?.items ?? [],
   );
@@ -478,18 +503,23 @@ export default function BarangKeluarScreen() {
           id: mutasi.id,
           nomor: formatNomor(mutasi.id, mutasi.created_at),
           tanggal: formatTanggal(mutasi.created_at),
-          pihak: ambilKeterangan(mutasi.keterangan, "Unit"),
+          klaster: mutasi.klaster_lokasi ?? "-",
+          pihak: mutasi.unit_penerima ?? ambilKeterangan(mutasi.keterangan, "Unit"),
           penerima: ambilKeterangan(
             mutasi.keterangan,
             "Penerima",
           ),
-          jumlah: `${mutasi.jumlah} ${
+          jumlah: `${formatJumlah(Number(mutasi.jumlah) || 0)} ${
             mutasi.barang?.satuan ?? "item"
           }`,
           namaBarang:
             mutasi.barang?.nama_barang ??
             `Barang ID ${mutasi.barang_id}`,
-          keterangan: mutasi.keterangan ?? "-",
+            keterangan:
+            ambilKeterangan(mutasi.keterangan, "Keterangan") !== "-"
+              ? ambilKeterangan(mutasi.keterangan, "Keterangan")
+              : mutasi.keterangan ?? "-",
+          fotoUrl: mutasi.foto_url ?? null,
         })),
       );
     } catch (error) {
@@ -653,8 +683,10 @@ export default function BarangKeluarScreen() {
   };
 
   const resetForm = () => {
+    setKlaster("");
     setUnit("");
     setPenerima("");
+    setFoto(null);
     setKeterangan("");
     setItems([]);
     setPilihBarangId("");
@@ -669,6 +701,7 @@ export default function BarangKeluarScreen() {
 
   const simpanDraf = () => {
     if (
+      !klaster &&
       !unit &&
       !penerima.trim() &&
       !keterangan.trim() &&
@@ -681,7 +714,7 @@ export default function BarangKeluarScreen() {
     try {
       localStorage.setItem(
         DRAF_KEY,
-        JSON.stringify({ unit, penerima, keterangan, items }),
+        JSON.stringify({ klaster, unit, penerima, keterangan, items }),
       );
 
       setAdaDraf(true);
@@ -708,8 +741,12 @@ export default function BarangKeluarScreen() {
   const simpanTransaksi = async () => {
     const errorBaru: Errors = {};
 
+    if (!klaster) {
+      errorBaru.klaster = "Klaster lokasi wajib dipilih.";
+    }
+
     if (!unit) {
-      errorBaru.unit = "Unit penerima wajib dipilih.";
+      errorBaru.unit = "Unit penerima/OPD wajib dipilih.";
     }
 
     if (!penerima.trim()) {
@@ -765,16 +802,20 @@ export default function BarangKeluarScreen() {
             .filter(Boolean)
             .join(" | ");
 
+          const formData = new FormData();
+          formData.append("barang_id", String(item.barangId));
+          formData.append("jumlah", String(item.jumlah));
+          formData.append("klaster_lokasi", klaster);
+          formData.append("unit_penerima", unit);
+          formData.append("keterangan", keteranganMutasi);
+          (item.nomorSeri ?? []).forEach((serial, index) => {
+            formData.append(`nomor_seri[${index}]`, serial);
+          });
+          if (foto) formData.append("foto", foto);
+
           await apiRequest("/barang-keluar", {
             method: "POST",
-            body: JSON.stringify({
-              barang_id: item.barangId,
-              jumlah: item.jumlah,
-              ...(item.nomorSeri?.length
-                ? { nomor_seri: item.nomorSeri }
-                : {}),
-              keterangan: keteranganMutasi,
-            }),
+            body: formData,
           });
 
           berhasil.push(item.barangId);
@@ -806,6 +847,7 @@ export default function BarangKeluarScreen() {
             localStorage.setItem(
               DRAF_KEY,
               JSON.stringify({
+                klaster,
                 unit,
                 penerima,
                 keterangan,
@@ -935,8 +977,23 @@ export default function BarangKeluarScreen() {
               </div>
 
               
+              <SelectField
+                label="Klaster lokasi *"
+                value={klaster}
+                onChange={(value) => {
+                  setKlaster(value);
+                  setErrors((previous) => ({
+                    ...previous,
+                    klaster: undefined,
+                  }));
+                }}
+                options={daftarKlaster}
+                placeholder="Pilih klaster lokasi..."
+                error={errors.klaster}
+                disabled={menyimpan}
+              />
               <Field
-                label="Unit penerima *"
+                label="Unit Penerima/OPD *"
                 value={unit}
                 onChange={(value) => {
                   setUnit(value);
@@ -949,7 +1006,7 @@ export default function BarangKeluarScreen() {
                 error={errors.unit}
               />
               <Field
-                label="Nama penerima *"
+                label="Nama Penerima *"
                 value={penerima}
                 onChange={(value) => {
                   setPenerima(value);
@@ -1169,6 +1226,32 @@ export default function BarangKeluarScreen() {
 
               <div className="flex w-full flex-col gap-[7px]">
                 <p className="text-[12px] text-[#172b4d]">
+                  Foto Barang Keluar
+                </p>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    if (file && file.size > 5 * 1024 * 1024) {
+                      setToast("Ukuran foto maksimal 5 MB.");
+                      event.target.value = "";
+                      setFoto(null);
+                      return;
+                    }
+                    setFoto(file);
+                  }}
+                  disabled={menyimpan}
+                  className="w-full rounded-[8px] border border-[#dce4ee] bg-white px-[10px] py-[9px] text-[12px] text-[#172b4d] file:mr-[10px] file:rounded-[6px] file:border-0 file:bg-[#eaf2ff] file:px-[10px] file:py-[6px] file:text-[#1769e0]"
+                />
+                <p className="text-[10px] text-[#64748b]">
+                  Format JPG, PNG, atau WEBP. Maksimal 5 MB.
+                  {foto ? ` Foto dipilih: ${foto.name}` : ""}
+                </p>
+              </div>
+
+              <div className="flex w-full flex-col gap-[7px]">
+                <p className="text-[12px] text-[#172b4d]">
                   Keterangan
                 </p>
 
@@ -1188,7 +1271,7 @@ export default function BarangKeluarScreen() {
                   Total transaksi
                 </p>
                 <p className="text-[13px] text-[#7c3aed]">
-                  {totalJumlah} unit dasar · {items.length} jenis
+                  {formatJumlah(totalJumlah)} unit dasar · {items.length} jenis
                 </p>
               </div>
 
@@ -1275,12 +1358,19 @@ export default function BarangKeluarScreen() {
                       </p>
 
                       <p className="break-words text-[11px] text-[#64748b]">
-                        {row.pihak} · {row.penerima}
+                        {row.klaster} · {row.pihak} · {row.penerima}
                       </p>
                     </div>
 
-                    <div className="flex w-[100px] shrink-0 items-start">
+                    <div className="flex shrink-0 flex-col items-end gap-[7px]">
                       <StatusDiserahkan />
+                      <button
+                        type="button"
+                        onClick={() => setDetailTerpilih(row)}
+                        className="text-[11px] font-medium text-[#1769e0] hover:underline"
+                      >
+                        Lihat detail
+                      </button>
                     </div>
                   </div>
                 ))
@@ -1310,6 +1400,79 @@ export default function BarangKeluarScreen() {
           </div>
         </div>
       </div>
+
+      {/* Modal detail transaksi */}
+      {detailTerpilih && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#172b4d]/40 p-4"
+          onClick={() => setDetailTerpilih(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Detail transaksi barang keluar"
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-[560px] overflow-auto rounded-[12px] bg-white p-[22px] shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-[18px] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[17px] font-medium text-[#172b4d]">Detail barang keluar</p>
+                <p className="mt-[3px] text-[11px] text-[#64748b]">{detailTerpilih.nomor} · {detailTerpilih.tanggal}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailTerpilih(null)}
+                aria-label="Tutup detail"
+                className="flex size-[30px] items-center justify-center rounded-[6px] hover:bg-[#f3f6fa]"
+              >
+                <X size={18} className="text-[#64748b]" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
+              {[
+                ["Klaster lokasi", detailTerpilih.klaster],
+                ["Unit Penerima/OPD", detailTerpilih.pihak],
+                ["Nama Penerima", detailTerpilih.penerima],
+                ["Nama barang", detailTerpilih.namaBarang],
+                ["Jumlah", detailTerpilih.jumlah],
+                ["Keterangan", detailTerpilih.keterangan],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0 rounded-[8px] bg-[#f8fafc] p-[11px]">
+                  <p className="mb-[4px] text-[10px] uppercase text-[#64748b]">{label}</p>
+                  <p className="break-words text-[13px] text-[#172b4d]">{value || "-"}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-[18px]">
+              <p className="mb-[8px] text-[12px] font-medium text-[#172b4d]">Foto dokumentasi</p>
+              {detailTerpilih.fotoUrl ? (
+                <a href={detailTerpilih.fotoUrl} target="_blank" rel="noreferrer" className="inline-block">
+                  <img
+                    src={detailTerpilih.fotoUrl}
+                    alt={`Foto dokumentasi ${detailTerpilih.nomor}`}
+                    className="max-h-[320px] max-w-full rounded-[8px] border border-[#dce4ee] object-contain"
+                  />
+                  <span className="mt-[6px] block text-[11px] text-[#1769e0] hover:underline">Buka foto ukuran penuh</span>
+                </a>
+              ) : (
+                <p className="rounded-[8px] bg-[#f8fafc] p-[12px] text-[12px] text-[#94a3b8]">Tidak ada foto dokumentasi pada transaksi ini.</p>
+              )}
+            </div>
+
+            <div className="mt-[20px] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDetailTerpilih(null)}
+                className="h-[38px] rounded-[8px] border border-[#1769e0] bg-[#1769e0] px-[16px] text-[13px] text-white hover:bg-[#0e4fab]"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal panduan */}
       {panduan && (

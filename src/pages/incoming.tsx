@@ -52,7 +52,11 @@ interface MutasiApi {
   barang_id: number;
   user_id: number;
   jenis_mutasi: "masuk" | "keluar";
+  // jumlah = pergerakan stok dalam satuan dasar.
   jumlah: number;
+  // jumlah_transaksi dan satuan_transaksi = jumlah asli yang diinput saat transaksi.
+  jumlah_transaksi?: number | null;
+  satuan_transaksi?: string | null;
   stok_sebelum: number;
   stok_sesudah: number;
   keterangan: string | null;
@@ -393,7 +397,24 @@ export default function BarangMasukScreen() {
           nomor: formatNomor(mutasi.id, mutasi.created_at),
           tanggal: formatTanggal(mutasi.created_at),
           pihak: ambilPemasok(mutasi.keterangan),
-          jumlah: `${mutasi.jumlah} ${mutasi.barang?.satuan ?? "item"}`,
+          jumlah: (() => {
+            const jumlahTransaksi = Number(mutasi.jumlah_transaksi);
+            const jumlahStok = Number(mutasi.jumlah);
+            const jumlahTampil =
+              Number.isFinite(jumlahTransaksi) && jumlahTransaksi > 0
+                ? jumlahTransaksi
+                : Number.isFinite(jumlahStok)
+                  ? jumlahStok
+                  : 0;
+            const satuanTampil =
+              mutasi.satuan_transaksi?.trim() ||
+              mutasi.barang?.satuan ||
+              "item";
+
+            return `${new Intl.NumberFormat("id-ID", {
+              maximumFractionDigits: 3,
+            }).format(jumlahTampil)} ${satuanTampil}`;
+          })(),
           namaBarang: mutasi.barang?.nama_barang ?? `Barang ID ${mutasi.barang_id}`,
           keterangan: mutasi.keterangan ?? "-",
         })),
@@ -1062,7 +1083,7 @@ export default function BarangMasukScreen() {
                         {row.nomor} · {row.tanggal}
                       </p>
                       <p className="break-words text-[12px] font-medium text-[#172b4d]">
-                        {row.namaBarang} — {formatJumlah(Number(row.jumlah) || 0)}
+                        {row.namaBarang} — {row.jumlah}
                       </p>
                       <p className="break-words text-[11px] text-[#64748b]">
                         {row.pihak}
