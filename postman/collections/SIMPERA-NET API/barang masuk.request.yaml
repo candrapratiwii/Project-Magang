@@ -1,0 +1,11 @@
+$kind: http-request
+url: "{{base_url}}/barang-masuk"
+method: POST
+body:
+  type: json
+  content: "{\r\n  \"jumlah\": 5\r\n}"
+auth:
+  type: bearer
+  credentials:
+    token: 61|b6QhNr1K7dusqzY5rHUkYkjm1ZCmRnLbNXtNVaDod79402e3
+order: 13000

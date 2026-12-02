@@ -367,6 +367,9 @@ function cetakLaporanOpname(p: Periode) {
     th{background:#f1f5f9;text-align:center}
     td.num{text-align:right;white-space:nowrap}
     tr{page-break-inside:avoid}
+    .signature{margin:28px 8px 0 auto;width:260px;text-align:center;page-break-inside:avoid;line-height:1.5}
+    .signature .sign-space{height:58px}
+    .signature .name-wrap{display:flex;justify-content:space-between;width:210px;margin:0 auto}
     @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   </style></head><body>
     <img class="kop" src="${KOP_BADUNG}" alt="Kop Pemerintah Kabupaten Badung">
@@ -378,6 +381,12 @@ function cetakLaporanOpname(p: Periode) {
     </p>
     <table><thead><tr><th>No.</th><th>Kode Barang</th><th>Nama Barang</th><th>Stok Sistem</th><th>Stok Fisik</th><th>Selisih</th><th>Keterangan</th></tr></thead>
     <tbody>${p.details.map((d,i)=>`<tr><td class="num">${i+1}</td><td>${esc(d.kode_barang)}</td><td>${esc(d.nama_barang)}</td><td class="num">${formatAngka(Number(d.stok_sistem))}</td><td class="num">${formatAngka(Number(d.stok_fisik))}</td><td class="num">${formatAngka(Number(d.selisih))}</td><td>${esc(d.keterangan || "-")}</td></tr>`).join("")}</tbody></table>
+    <div class="signature">
+      <div>Mangupura, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Makassar" })}</div>
+      <b>Bidang TIK</b>
+      <div class="sign-space"></div>
+      <div class="name-wrap"><span>(</span><span>)</span></div>
+    </div>
   </body></html>`;
   const frame=document.createElement("iframe");
   frame.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";
@@ -1307,7 +1316,39 @@ export default function StokOpnameScreen() {
 
       });
 
-      const p = { nomor: aktif.nomor };
+      const p: Periode = {
+
+        id: aktif.id,
+
+        nomor: aktif.nomor,
+
+        periode: aktif.nama.replace(/^Opname\s+/i, ""),
+
+        tanggal: rentang(new Date(aktif.dibuka), new Date()),
+
+        diperiksa: `${baris.length} jenis`,
+
+        selisih: adaSelisih,
+
+        petugas: user?.nama ?? "-",
+
+        gudang: aktif.gudang,
+
+        details: baris.map((b) => {
+          const stokFisik = b.hasSerialNumber ? b.nomorSeriDitemukan.length : Number(b.fisik);
+          return {
+            id: b.barangId,
+            barang_id: b.barangId,
+            kode_barang: b.kode,
+            nama_barang: b.nama,
+            stok_sistem: b.sistem,
+            stok_fisik: stokFisik,
+            selisih: stokFisik - b.sistem,
+            keterangan: b.catatan.trim() || null,
+          };
+        }),
+
+      };
 
       // Bersihkan periode aktif setelah server mengonfirmasi penyelesaian.
       try {

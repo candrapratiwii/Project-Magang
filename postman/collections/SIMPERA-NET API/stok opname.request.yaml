@@ -1,0 +1,31 @@
+$kind: http-request
+url: "{{base_url}}/stok-opname/selesaikan"
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"opname_id\": 12,\r
+
+    \  \"catatan\": [\r
+
+    \    {\r
+
+    \      \"barang_id\": 20,\r
+
+    \      \"stok_sistem\": 11,\r
+
+    \      \"stok_fisik\": 10,\r
+
+    \      \"keterangan\": \"Barang rusak\"\r
+
+    \    }\r
+
+    \  ]\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: 61|b6QhNr1K7dusqzY5rHUkYkjm1ZCmRnLbNXtNVaDod79402e3
+order: 16000

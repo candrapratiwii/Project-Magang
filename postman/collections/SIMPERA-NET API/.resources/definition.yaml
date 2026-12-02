@@ -1,0 +1,11 @@
+$kind: collection
+scripts:
+  - type: http:beforeRequest
+    code: "pm.request.headers.upsert({\r
+
+      \    key: \"Accept\",\r
+
+      \    value: \"application/json\"\r
+
+      });"
+    language: text/javascript

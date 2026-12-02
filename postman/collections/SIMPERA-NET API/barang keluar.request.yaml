@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{base_url}}/barang-keluar"
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"barang_id\": 20,\r
+
+    \  \"jumlah\": 1,\r
+
+    \  \"unit_penerima\": \"Bidang Aplikasi Informatika\"\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: 61|b6QhNr1K7dusqzY5rHUkYkjm1ZCmRnLbNXtNVaDod79402e3
+order: 14000

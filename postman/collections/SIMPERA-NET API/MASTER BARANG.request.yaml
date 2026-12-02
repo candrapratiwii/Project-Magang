@@ -1,0 +1,13 @@
+$kind: http-request
+url: "\t{{base_url}}/barang?search=Access"
+method: GET
+queryParams:
+  search: Access
+body:
+  type: json
+  content: ""
+auth:
+  type: bearer
+  credentials:
+    token: 61|b6QhNr1K7dusqzY5rHUkYkjm1ZCmRnLbNXtNVaDod79402e3
+order: 12000

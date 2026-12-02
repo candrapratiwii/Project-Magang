@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{base_url}}/kategori-barang/9999"
+method: GET
+body:
+  type: json
+  content: "{\r
+
+    \  \"nama_kategori\": \"UJI KATEGORI POSTMAN UPDATE\",\r
+
+    \  \"deskripsi\": \"Kategori pengujian API yang sudah diperbarui\"\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: 61|b6QhNr1K7dusqzY5rHUkYkjm1ZCmRnLbNXtNVaDod79402e3
+order: 11000

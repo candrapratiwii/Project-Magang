@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{base_url}}/users"
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"name\": \"Pengguna Uji Email Duplikat\",\r
+
+    \  \"email\": \"pengujipostman@simperanet.local\",\r
+
+    \  \"username\": \"pengujiduplikatemail\",\r
+
+    \  \"password\": \"UjiPostman123!\",\r
+
+    \  \"role\": \"petugas_gudang\"\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: 61|b6QhNr1K7dusqzY5rHUkYkjm1ZCmRnLbNXtNVaDod79402e3
+order: 18000

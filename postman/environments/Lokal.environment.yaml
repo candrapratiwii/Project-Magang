@@ -1,0 +1,10 @@
+name: Lokal
+values:
+  - key: base_url
+    value: ''
+  - key: token_admin
+    value: ''
+  - key: token_petugas
+    value: ''
+  - key: token_temp
+    value: ''

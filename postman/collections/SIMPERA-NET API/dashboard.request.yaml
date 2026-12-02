@@ -1,0 +1,8 @@
+$kind: http-request
+url: "{{base_url}}/dashboard"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: 61|b6QhNr1K7dusqzY5rHUkYkjm1ZCmRnLbNXtNVaDod79402e3
+order: 17000

@@ -704,6 +704,9 @@ export default function LaporanPersediaanScreen() {
           th, td { border: 1px solid #64748b; padding: 6px; text-align: left; }
           th { background: #f1f5f9; }
           tr { page-break-inside: avoid; }
+          .signature { margin:28px 8px 0 auto; width:260px; text-align:center; page-break-inside:avoid; line-height:1.5; }
+          .signature .sign-space { height:58px; }
+          .signature .name-wrap { display:flex; justify-content:space-between; width:210px; margin:0 auto; }
           @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
         </style>
       </head>
@@ -735,6 +738,12 @@ export default function LaporanPersediaanScreen() {
             )
             .join("")}</tbody>
         </table>
+        <div class="signature">
+          <div>Mangupura, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Makassar" })}</div>
+          <b>Bidang TIK</b>
+          <div class="sign-space"></div>
+          <div class="name-wrap"><span>(</span><span>)</span></div>
+        </div>
       </body>
       </html>`;
 

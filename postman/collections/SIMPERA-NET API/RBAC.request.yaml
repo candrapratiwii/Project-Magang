@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{base_url}}/barang"
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"nama_barang\": \"Barang Uji RBAC\",\r
+
+    \  \"stok_minimum\": 1\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: 62|4vzDrtTladVE1BIMZ5GB2QQttKb51paY4vzCCBbbea9b126e
+order: 10000
