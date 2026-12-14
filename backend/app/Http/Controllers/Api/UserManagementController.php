@@ -12,6 +12,25 @@ use Illuminate\Validation\Rule;
 
 class UserManagementController extends Controller
 {
+    /**
+     * Daftar pengguna aktif untuk dipilih sebagai penanggung jawab barang inventaris.
+     * Endpoint ini dapat diakses Admin dan Petugas Gudang.
+     */
+    public function daftarPenanggungJawab(): JsonResponse
+    {
+        $users = User::query()
+            ->where('status', 'aktif')
+            ->whereIn('role', ['admin', 'petugas_gudang'])
+            ->select(['id', 'name', 'username', 'role'])
+            ->orderBy('name')
+            ->get();
+
+        return response()->json([
+            'message' => 'Daftar penanggung jawab berhasil diambil.',
+            'data' => $users,
+        ]);
+    }
+
     public function index(): JsonResponse
     {
         $users = User::query()

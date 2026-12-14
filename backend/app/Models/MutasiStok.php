@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
 
 class MutasiStok extends Model
@@ -11,6 +12,7 @@ class MutasiStok extends Model
     protected $fillable = [
         'barang_id',
         'user_id',
+        'penempatan_barang_id',
         'jenis_mutasi',
         'jumlah',
         'jumlah_transaksi',
@@ -20,6 +22,7 @@ class MutasiStok extends Model
         'keterangan',
         'klaster_lokasi',
         'unit_penerima',
+        'gedung_lantai',
         'foto',
     ];
 
@@ -54,5 +57,15 @@ class MutasiStok extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function penempatan(): HasOne
+    {
+        return $this->hasOne(PenempatanBarang::class);
+    }
+
+    public function penempatanBarang(): BelongsTo
+    {
+        return $this->belongsTo(PenempatanBarang::class);
     }
 }

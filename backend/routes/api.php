@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\BarangMasukController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\KategoriBarangController;
 use App\Http\Controllers\Api\MutasiStokController;
+use App\Http\Controllers\Api\PenempatanBarangController;
 use App\Http\Controllers\Api\StokOpnameController;
 use App\Http\Controllers\Api\UserManagementController;
 use App\Http\Controllers\Api\ActivityLogController;
@@ -143,6 +144,21 @@ Route::middleware([
             Route::post('/barang-keluar', [
                 BarangKeluarController::class,
                 'store',
+            ]);
+
+            Route::get('/daftar-penanggung-jawab', [
+                UserManagementController::class,
+                'daftarPenanggungJawab',
+            ]);
+
+            Route::get('/penempatan-barang', [
+                PenempatanBarangController::class,
+                'index',
+            ]);
+
+            Route::post('/penempatan-barang/{penempatanBarang}/kembalikan', [
+                PenempatanBarangController::class,
+                'kembalikan',
             ]);
         });
 

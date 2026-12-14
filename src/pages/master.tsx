@@ -96,6 +96,16 @@ interface ApiBarang {
 
   stok_minimum: number | string;
 
+  jenis_barang?: "habis_pakai" | "inventaris";
+
+  stok_rusak?: number | string;
+
+  stok_hilang?: number | string;
+
+  stok_dibawa?: number | string;
+
+  stok_di_gudang?: number | string;
+
   deskripsi: string | null;
 
   aktif: boolean;
@@ -157,6 +167,16 @@ interface Barang {
   satuan: string;
 
   minimum: number;
+
+  jenisBarang: "habis_pakai" | "inventaris";
+
+  stokGudang: number;
+
+  stokDibawa: number;
+
+  stokRusak: number;
+
+  stokHilang: number;
 
   aktif: boolean;
 
@@ -256,6 +276,16 @@ function ubahDataBarang(item: ApiBarang): Barang {
 
     minimum: Number(item.stok_minimum) || 0,
 
+    jenisBarang: item.jenis_barang === "inventaris" ? "inventaris" : "habis_pakai",
+
+    stokGudang: Number(item.stok_di_gudang ?? item.stok) || 0,
+
+    stokDibawa: Number(item.stok_dibawa) || 0,
+
+    stokRusak: Number(item.stok_rusak) || 0,
+
+    stokHilang: Number(item.stok_hilang) || 0,
+
     aktif: Boolean(item.aktif),
 
   };
@@ -264,10 +294,22 @@ function ubahDataBarang(item: ApiBarang): Barang {
 
 
 
-function statusDari(barang: Barang): "Tersedia" | "Menipis" {
+type StatusPersediaan = "Tersedia" | "Menipis" | "Kritis";
+
+// Status pada Master Barang hanya menunjukkan tingkat ketersediaan stok layak pakai.
+// Rincian di gudang, dibawa petugas, rusak, dan hilang tersedia pada halaman Detail Barang.
+const OPSI_STATUS: StatusPersediaan[] = ["Tersedia", "Menipis", "Kritis"];
+
+function statusDari(barang: Barang): StatusPersediaan {
+  if (barang.minimum > 0 && barang.stok <= barang.minimum / 2) {
+    return "Kritis";
+  }
 
   return barang.stok <= barang.minimum ? "Menipis" : "Tersedia";
+}
 
+function cocokStatusFilter(barang: Barang, filter: string): boolean {
+  return filter === "" || statusDari(barang) === filter;
 }
 
 
@@ -456,55 +498,25 @@ function SummaryCard({ r }: { r: Ringkasan }) {
 
 
 
-function StockStatus({ menipis }: { menipis: boolean }) {
-
-  const Icon = menipis ? CircleAlert : CircleCheck;
-
-
+function StockStatus({ status }: { status: StatusPersediaan }) {
+  const kritis = status === "Kritis";
+  const menipis = status === "Menipis";
+  const Icon = kritis ? CircleAlert : menipis ? TriangleAlert : CircleCheck;
+  const warna = kritis
+    ? { bg: "bg-[#fef0ef]", text: "text-[#c2413a]" }
+    : menipis
+      ? { bg: "bg-[#fff7e6]", text: "text-[#b45309]" }
+      : { bg: "bg-[#eaf8ef]", text: "text-[#15803d]" };
 
   return (
-
-    <div
-
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 ${
-
-        menipis ? "bg-[#fef0ef]" : "bg-[#eaf8ef]"
-
-      }`}
-
-    >
-
-      <Icon
-
-        size={12}
-
-        className={menipis ? "text-[#c2413a]" : "text-[#15803d]"}
-
-      />
-
-
-
-      <span
-
-        className={`whitespace-nowrap text-[11px] ${
-
-          menipis ? "text-[#c2413a]" : "text-[#15803d]"
-
-        }`}
-
-      >
-
-        {menipis ? "Menipis" : "Tersedia"}
-
+    <div className={`inline-flex items-center gap-1 rounded-full px-2 py-1 ${warna.bg}`}>
+      <Icon size={12} className={warna.text} />
+      <span className={`whitespace-nowrap text-[11px] ${warna.text}`}>
+        {status}
       </span>
-
     </div>
-
   );
-
 }
-
-
 
 function FilterSelect({
 
@@ -863,18 +875,16 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
 
 
-    const menipis = daftar.filter(
-
-      (b) => statusDari(b) === "Menipis",
-
+    const tersedia = daftar.filter(
+      (b) => statusDari(b) === "Tersedia",
     ).length;
 
-
+    const menipis = daftar.filter(
+      (b) => statusDari(b) === "Menipis",
+    ).length;
 
     const kritis = daftar.filter(
-
-      (b) => b.minimum > 0 && b.stok <= b.minimum / 2,
-
+      (b) => statusDari(b) === "Kritis",
     ).length;
 
 
@@ -897,7 +907,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
       {
 
-        nilai: String(total - menipis),
+        nilai: String(tersedia),
 
         label: "Stok tersedia",
 
@@ -973,7 +983,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
         (kategori === "" || b.kategori === kategori) &&
 
-        (status === "" || statusDari(b) === status),
+        cocokStatusFilter(b, status),
     );
 
   }, [daftar, cari, kategori, status]);
@@ -1112,7 +1122,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
   const kolom =
 
-    "grid grid-cols-[minmax(70px,0.8fr)_minmax(130px,1.5fr)_minmax(90px,1fr)_minmax(100px,1.2fr)_minmax(48px,0.55fr)_minmax(48px,0.55fr)_minmax(76px,0.8fr)_minmax(150px,1.4fr)] items-center gap-2";
+    "grid grid-cols-[minmax(70px,0.8fr)_minmax(130px,1.5fr)_minmax(90px,1fr)_minmax(100px,1.2fr)_minmax(105px,1fr)_minmax(48px,0.55fr)_minmax(76px,0.8fr)_minmax(150px,1.4fr)] items-center gap-2";
 
 
 
@@ -1282,7 +1292,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
               value={status}
 
-              options={["Tersedia", "Menipis"]}
+              options={OPSI_STATUS}
 
               onChange={ubahFilter(setStatus)}
 
@@ -1379,7 +1389,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
             <div className="w-full min-w-0 overflow-x-auto">
 
-              <div className="min-w-[850px]">
+              <div className="min-w-[930px]">
 
                 <div
 
@@ -1471,7 +1481,8 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
                     const Icon = b.icon;
 
-                    const menipis = statusDari(b) === "Menipis";
+                    const statusStok = statusDari(b);
+                    const menipis = statusStok !== "Tersedia";
 
 
 
@@ -1503,17 +1514,17 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
 
 
-                          <p
-
-                            title={b.nama}
-
-                            className="min-w-0 break-words text-[11px] leading-snug text-[#172b4d]"
-
-                          >
-
-                            {b.nama}
-
-                          </p>
+                          <div className="min-w-0">
+                            <p
+                              title={b.nama}
+                              className="break-words text-[11px] leading-snug text-[#172b4d]"
+                            >
+                              {b.nama}
+                            </p>
+                            <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] ${b.jenisBarang === "inventaris" ? "bg-[#eaf2ff] text-[#1769e0]" : "bg-[#f1f5f9] text-[#64748b]"}`}>
+                              {b.jenisBarang === "inventaris" ? "Inventaris" : "Habis pakai"}
+                            </span>
+                          </div>
 
                         </div>
 
@@ -1547,18 +1558,8 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
 
 
-                        <p
-
-                          className={`text-[11px] ${
-
-                            menipis ? "text-[#c2413a]" : "text-[#172b4d]"
-
-                          }`}
-
-                        >
-
+                        <p className={`text-[12px] font-semibold ${menipis ? "text-[#c2413a]" : "text-[#172b4d]"}`}>
                           {formatAngka(b.stok)} {b.satuan}
-
                         </p>
 
 
@@ -1572,8 +1573,7 @@ const ringkasan: Ringkasan[] = useMemo(() => {
 
 
                         <div className="flex min-w-0 flex-col items-start gap-1">
-
-                          <StockStatus menipis={menipis} />
+                          <StockStatus status={statusStok} />
 
                           {!b.aktif && (
 

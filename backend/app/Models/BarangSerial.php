@@ -11,10 +11,16 @@ class BarangSerial extends Model
         'barang_id',
         'nomor_seri',
         'status',
+        'penempatan_barang_id',
     ];
 
     public function barang(): BelongsTo
     {
         return $this->belongsTo(Barang::class);
+    }
+
+    public function penempatanBarang(): BelongsTo
+    {
+        return $this->belongsTo(PenempatanBarang::class);
     }
 }

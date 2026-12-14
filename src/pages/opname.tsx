@@ -21,102 +21,133 @@ import Sidebar from "../Components/Sidebar";
 import { apiRequest } from "../api";
 /* ------------------------------ Data ------------------------------ */
 
+type JenisBarang = "habis_pakai" | "inventaris";
+type StatusSerial = "tersedia" | "keluar" | "dibawa" | "rusak" | "hilang";
+type KondisiSerialOpname = "gudang" | "dibawa" | "dikembalikan" | "rusak" | "hilang" | "perlu_rekonsiliasi";
+
 interface ApiBarang {
-
   id: number;
-
   kode_barang: string;
-
   nama_barang: string;
-
-  stok: number;
-
+  stok: number | string;
+  satuan?: string | null;
+  satuan_dasar?: string | null;
+  stok_dibawa?: number | string;
+  stok_di_gudang?: number | string;
+  stok_rusak?: number | string;
+  stok_hilang?: number | string;
+  jenis_barang?: JenisBarang | null;
   has_serial_number?: boolean;
-
-  kategori_barang?: {
-
-    nama?: string;
-
-    nama_kategori?: string;
-
-    nama_barang?: string;
-
-  } | null;
-
+  kategori_barang?: { nama?: string; nama_kategori?: string; nama_barang?: string } | null;
   kategori?: { nama?: string; nama_kategori?: string } | string | null;
+}
 
+interface ApiPenempatan {
+  id: number;
+  barang_id: number;
+  penanggung_jawab_id: number;
+  jumlah: number | string;
+  jumlah_dikembalikan: number | string;
+  jumlah_rusak: number | string;
+  jumlah_hilang: number | string;
+  jumlah_aktif?: number | string;
+  status: "aktif" | "selesai";
+  penanggung_jawab?: { id: number; name?: string; username?: string } | null;
+}
+
+interface ApiSerial {
+  id: number;
+  barang_id: number;
+  nomor_seri: string;
+  status: StatusSerial;
+  penempatan_barang_id?: number | null;
+}
+
+interface BarisPetugas {
+  penanggungJawabId: number;
+  nama: string;
+  jumlahDiterima: number;
+  jumlahDibawaSistem: number;
+  jumlahRusakSistem: number;
+  jumlahHilangSistem: number;
+  jumlahDibawa: string;
+  jumlahRusak: string;
+  jumlahHilang: string;
+}
+
+interface BarisSerial {
+  nomorSeri: string;
+  statusAsal: StatusSerial;
+  kondisi: KondisiSerialOpname;
+  penanggungJawabId: number | null;
+  namaPenanggungJawab: string | null;
 }
 
 interface Katalog {
-
   id: number;
-
   nama: string;
-
   kode: string;
-
   kategori: string;
-
   gudang: string;
-
   sistem: number;
-
+  satuan: string;
+  jenisBarang: JenisBarang;
   hasSerialNumber: boolean;
-
   nomorSeriTersedia: string[];
-
   serialsLoaded: boolean;
-
+  stokDiGudang: number;
+  stokDibawa: number;
+  stokRusak: number;
+  stokHilang: number;
+  stokRusakDiLuarPenempatan: number;
+  stokHilangDiLuarPenempatan: number;
+  petugas: BarisPetugas[];
+  serialInventaris: BarisSerial[];
+  detailInventarisLoaded: boolean;
 }
 
 interface ApiBarangDetail extends ApiBarang {
-  serials?: Array<{ id: number; barang_id: number; nomor_seri: string; status: "tersedia" | "keluar" }>;
+  serials?: ApiSerial[];
+  penempatans?: ApiPenempatan[];
 }
 
 const daftarGudang = ["Gudang Utama"];
 
 interface Baris {
-
   barangId: number;
-
   nama: string;
-
   kode: string;
-
   kategori: string;
-
   sistem: number;
-
+  satuan: string;
+  jenisBarang: JenisBarang;
   hasSerialNumber: boolean;
-
   nomorSeriTersedia: string[];
-
   serialsLoaded: boolean;
-
   nomorSeriDitemukan: string[];
-
-  fisik: string; // Untuk barang nonserial; serial dihitung dari nomor seri ditemukan.
-
+  fisik: string;
+  stokGudangAwal: number;
+  stokDibawaAwal: number;
+  stokRusakAwal: number;
+  stokHilangAwal: number;
+  stokGudangFisik: string;
+  stokRusakDiLuarPenempatan: string;
+  stokHilangDiLuarPenempatan: string;
+  petugas: BarisPetugas[];
+  serialInventaris: BarisSerial[];
+  detailInventarisLoaded: boolean;
+  sudahDiperiksa: boolean;
   catatan: string;
-
 }
 
 interface Aktif {
-
   id: number;
-
   nomor: string;
-
   nama: string;
-
   gudang: string;
-
-  dibuka: string; // ISO
-
+  dibuka: string;
   baris: Baris[];
-
   lastSaved?: string;
-
 }
 
 interface DetailOpname {
@@ -127,6 +158,31 @@ interface DetailOpname {
   stok_sistem: number | string;
   stok_fisik: number | string;
   selisih: number | string;
+  total_unit_sistem?: number | string | null;
+  total_unit_setelah?: number | string | null;
+  stok_rusak_sistem?: number | string | null;
+  stok_hilang_sistem?: number | string | null;
+  stok_rusak_baru?: number | string | null;
+  stok_hilang_baru?: number | string | null;
+  stok_gudang_fisik?: number | string | null;
+  stok_dibawa?: number | string | null;
+  stok_rusak?: number | string | null;
+  stok_hilang?: number | string | null;
+  rincian_penempatan?: Array<{
+    penanggung_jawab_id: number;
+    nama_penanggung_jawab?: string | null;
+    jumlah_sebelumnya_dibawa?: number | string;
+    jumlah_dibawa?: number | string;
+    jumlah_dikembalikan_tambahan?: number | string;
+    jumlah_rusak_sebelumnya?: number | string;
+    jumlah_rusak_baru?: number | string;
+    jumlah_rusak?: number | string;
+    jumlah_rusak_tambahan?: number | string;
+    jumlah_hilang_sebelumnya?: number | string;
+    jumlah_hilang_baru?: number | string;
+    jumlah_hilang?: number | string;
+    jumlah_hilang_tambahan?: number | string;
+  }> | null;
   keterangan?: string | null;
   nomor_seri_ditemukan?: string[] | null;
   nomor_seri_tidak_ditemukan?: string[] | null;
@@ -220,40 +276,40 @@ function petakanRiwayat(data: ApiStokOpname[]): Periode[] {
 }
 
 function buatBaris(gudang: string, sumber: Katalog[]): Baris[] {
-
-  return sumber
-
-    .filter((barang) => barang.gudang === gudang)
-
-    .map((barang) => ({
-
-      barangId: barang.id,
-
-      nama: barang.nama,
-
-      kode: barang.kode,
-
-      kategori: barang.kategori,
-
-      sistem: barang.sistem,
-
-      hasSerialNumber: barang.hasSerialNumber,
-
-      nomorSeriTersedia: barang.nomorSeriTersedia,
-
-      serialsLoaded: barang.serialsLoaded,
-
-      nomorSeriDitemukan: [],
-
-      fisik: "",
-
-      catatan: "",
-
-    }));
-
+  return sumber.filter((barang) => barang.gudang === gudang).map((barang) => ({
+    barangId: barang.id,
+    nama: barang.nama,
+    kode: barang.kode,
+    kategori: barang.kategori,
+    sistem: barang.sistem,
+    satuan: barang.satuan,
+    jenisBarang: barang.jenisBarang,
+    hasSerialNumber: barang.hasSerialNumber,
+    nomorSeriTersedia: barang.nomorSeriTersedia,
+    serialsLoaded: barang.serialsLoaded,
+    nomorSeriDitemukan: [],
+    fisik: "",
+    stokGudangAwal: barang.stokDiGudang,
+    stokDibawaAwal: barang.stokDibawa,
+    stokRusakAwal: barang.stokRusak,
+    stokHilangAwal: barang.stokHilang,
+    stokGudangFisik: String(barang.stokDiGudang),
+    // Kolom ini mencatat kejadian baru pada periode berjalan, bukan saldo lama.
+    stokRusakDiLuarPenempatan: "0",
+    stokHilangDiLuarPenempatan: "0",
+    petugas: barang.petugas.map((item) => ({
+      ...item,
+      jumlahRusak: "0",
+      jumlahHilang: "0",
+    })),
+    serialInventaris: barang.serialInventaris.map((item) => ({ ...item })),
+    detailInventarisLoaded: barang.detailInventarisLoaded,
+    sudahDiperiksa: false,
+    catatan: "",
+  }));
 }
 
-const DRAF_KEY = "simpera-opname-aktif";
+const DRAF_KEY = "simpera-opname-aktif-v2";
 
 function bacaDraf(): Aktif | null {
 
@@ -281,7 +337,7 @@ function bacaDraf(): Aktif | null {
 
 }
 
-const opsiHasil = ["Belum dihitung", "Sesuai", "Selisih"];
+const opsiHasil = ["Belum dihitung", "Sesuai", "Selisih stok", "Perubahan kondisi/lokasi"];
 
 /* ------------------------------ Util ------------------------------ */
 
@@ -327,24 +383,61 @@ function rentang(a: Date, b: Date) {
 
 }
 
-type Hasil = "belum" | "sesuai" | "selisih";
+type Hasil = "belum" | "sesuai" | "selisih" | "perubahan";
 
-const jumlahFisikBaris = (b: Baris): number | null =>
-  b.hasSerialNumber ? b.nomorSeriDitemukan.length : b.fisik === "" ? null : Number(b.fisik);
+const jumlahFisikBaris = (b: Baris): number | null => {
+  if (b.jenisBarang === "inventaris") {
+    if (!b.detailInventarisLoaded || !b.sudahDiperiksa) return null;
+    if (b.hasSerialNumber) {
+      return b.serialInventaris.filter((serial) => ["gudang", "dibawa", "dikembalikan"].includes(serial.kondisi)).length;
+    }
+    if (b.stokGudangFisik.trim() === "") return null;
+    return Number(b.stokGudangFisik) + b.petugas.reduce((total, item) => total + Number(item.jumlahDibawa || 0), 0);
+  }
+  return b.hasSerialNumber ? (b.serialsLoaded ? b.nomorSeriDitemukan.length : null) : b.fisik === "" ? null : Number(b.fisik);
+};
+
+const hampirSama = (a: number, b: number) => Math.abs(Math.round(a * 1000) / 1000 - Math.round(b * 1000) / 1000) < 0.0001;
 
 const hasilDari = (b: Baris): Hasil => {
   const fisik = jumlahFisikBaris(b);
-  return fisik === null ? "belum" : fisik === b.sistem ? "sesuai" : "selisih";
+  if (fisik === null) return "belum";
+  if (!hampirSama(fisik, b.sistem)) return "selisih";
+
+  if (b.jenisBarang === "inventaris") {
+    if (b.hasSerialNumber) {
+      const statusAwal = (status: StatusSerial): KondisiSerialOpname => status === "tersedia"
+        ? "gudang"
+        : status === "dibawa"
+          ? "dibawa"
+          : status === "rusak"
+            ? "rusak"
+            : status === "hilang"
+              ? "hilang"
+              : "perlu_rekonsiliasi";
+      if (b.serialInventaris.some((serial) => serial.kondisi !== statusAwal(serial.statusAsal))) return "perubahan";
+    } else {
+      const dibawa = b.petugas.reduce((total, item) => total + Number(item.jumlahDibawa || 0), 0);
+      const rusakBaru = Number(b.stokRusakDiLuarPenempatan || 0)
+        + b.petugas.reduce((total, item) => total + Number(item.jumlahRusak || 0), 0);
+      const hilangBaru = Number(b.stokHilangDiLuarPenempatan || 0)
+        + b.petugas.reduce((total, item) => total + Number(item.jumlahHilang || 0), 0);
+      if (
+        !hampirSama(Number(b.stokGudangFisik), b.stokGudangAwal)
+        || !hampirSama(dibawa, b.stokDibawaAwal)
+        || rusakBaru > 0.0001
+        || hilangBaru > 0.0001
+      ) return "perubahan";
+    }
+  }
+  return "sesuai";
 };
 
 const labelHasil: Record<Hasil, string> = {
-
   belum: "Belum dihitung",
-
   sesuai: "Sesuai",
-
-  selisih: "Selisih",
-
+  selisih: "Selisih stok",
+  perubahan: "Perubahan kondisi/lokasi",
 };
 
 const esc = (v: string) =>
@@ -363,7 +456,7 @@ function cetakLaporanOpname(p: Periode) {
     h1{font-size:16px;text-align:center;margin:8px 0 12px}
     .meta{line-height:1.65;margin:0 0 12px}
     table{width:100%;border-collapse:collapse}
-    th,td{border:1px solid #64748b;padding:6px;text-align:left;vertical-align:top}
+    th,td{border:1px solid #64748b;padding:4px;text-align:left;vertical-align:top;font-size:8px}
     th{background:#f1f5f9;text-align:center}
     td.num{text-align:right;white-space:nowrap}
     tr{page-break-inside:avoid}
@@ -379,8 +472,8 @@ function cetakLaporanOpname(p: Periode) {
       <b>Tanggal:</b> ${esc(p.tanggal)} &nbsp; <b>Tanggal selesai:</b> ${esc(tanggal)}<br>
       <b>Gudang:</b> ${esc(p.gudang)} &nbsp; <b>Petugas:</b> ${esc(p.petugas)}
     </p>
-    <table><thead><tr><th>No.</th><th>Kode Barang</th><th>Nama Barang</th><th>Stok Sistem</th><th>Stok Fisik</th><th>Selisih</th><th>Keterangan</th></tr></thead>
-    <tbody>${p.details.map((d,i)=>`<tr><td class="num">${i+1}</td><td>${esc(d.kode_barang)}</td><td>${esc(d.nama_barang)}</td><td class="num">${formatAngka(Number(d.stok_sistem))}</td><td class="num">${formatAngka(Number(d.stok_fisik))}</td><td class="num">${formatAngka(Number(d.selisih))}</td><td>${esc(d.keterangan || "-")}</td></tr>`).join("")}</tbody></table>
+    <table><thead><tr><th>No.</th><th>Kode Barang</th><th>Nama Barang</th><th>Stok Layak Pakai Awal</th><th>Saldo Rusak Awal</th><th>Saldo Hilang Awal</th><th>Total Unit Awal</th><th>Stok Layak Pakai Akhir</th><th>Di Gudang</th><th>Dibawa</th><th>Rusak Baru</th><th>Hilang Baru</th><th>Saldo Rusak Akhir</th><th>Saldo Hilang Akhir</th><th>Total Unit Akhir</th><th>Selisih</th><th>Keterangan</th></tr></thead>
+    <tbody>${p.details.map((d,i)=>`<tr><td class="num">${i+1}</td><td>${esc(d.kode_barang)}</td><td>${esc(d.nama_barang)}</td><td class="num">${formatAngka(Number(d.stok_sistem))}</td><td class="num">${d.stok_rusak_sistem == null ? "-" : formatAngka(Number(d.stok_rusak_sistem))}</td><td class="num">${d.stok_hilang_sistem == null ? "-" : formatAngka(Number(d.stok_hilang_sistem))}</td><td class="num">${d.total_unit_sistem == null ? "-" : formatAngka(Number(d.total_unit_sistem))}</td><td class="num">${formatAngka(Number(d.stok_fisik))}</td><td class="num">${d.stok_gudang_fisik == null ? "-" : formatAngka(Number(d.stok_gudang_fisik))}</td><td class="num">${d.stok_dibawa == null ? "-" : formatAngka(Number(d.stok_dibawa))}</td><td class="num">${d.stok_rusak_baru == null ? "-" : formatAngka(Number(d.stok_rusak_baru))}</td><td class="num">${d.stok_hilang_baru == null ? "-" : formatAngka(Number(d.stok_hilang_baru))}</td><td class="num">${d.stok_rusak == null ? "-" : formatAngka(Number(d.stok_rusak))}</td><td class="num">${d.stok_hilang == null ? "-" : formatAngka(Number(d.stok_hilang))}</td><td class="num">${d.total_unit_setelah == null ? "-" : formatAngka(Number(d.total_unit_setelah))}</td><td class="num">${formatAngka(Number(d.selisih))}</td><td>${esc(d.keterangan || "-")}</td></tr>`).join("")}</tbody></table>
     <div class="signature">
       <div>Mangupura, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Makassar" })}</div>
       <b>Bidang TIK</b>
@@ -416,8 +509,8 @@ function cetakLembar(a: Aktif) {
   <img class="kop" src="${KOP_BADUNG}" alt="Kop Pemerintah Kabupaten Badung">
   <h1>LEMBAR PERHITUNGAN FISIK</h1>
   <p class="meta">${esc(a.nama)} · ${esc(a.nomor)}<br>${esc(a.gudang)} · Dibuka ${esc(tglPanjang(new Date(a.dibuka)))}</p>
-  <table><thead><tr><th>No</th><th>Kode</th><th>Nama barang</th><th>Kategori</th><th>Stok sistem</th><th>Hasil fisik</th><th>Selisih</th><th>Keterangan</th></tr></thead>
-  <tbody>${a.baris.map((b,i)=>`<tr><td>${i+1}</td><td>${esc(b.kode)}</td><td>${esc(b.nama)}</td><td>${esc(b.kategori)}</td><td>${formatAngka(b.sistem)}</td><td></td><td></td><td></td></tr>`).join("")}</tbody></table>
+  <table><thead><tr><th>No</th><th>Kode</th><th>Nama barang</th><th>Kategori</th><th>Stok sistem</th><th>Baik di gudang</th><th>Dibawa petugas</th><th>Rusak</th><th>Hilang</th><th>Stok layak pakai</th><th>Keterangan</th></tr></thead>
+  <tbody>${a.baris.map((b,i)=>`<tr><td>${i+1}</td><td>${esc(b.kode)}</td><td>${esc(b.nama)}</td><td>${esc(b.kategori)}</td><td>${formatAngka(b.sistem)}</td><td>${b.jenisBarang === "inventaris" ? "" : "-"}</td><td>${b.jenisBarang === "inventaris" ? "" : "-"}</td><td>${b.jenisBarang === "inventaris" ? "" : "-"}</td><td>${b.jenisBarang === "inventaris" ? "" : "-"}</td><td>${b.jenisBarang === "inventaris" ? "" : ""}</td><td></td></tr>`).join("")}</tbody></table>
   </body></html>`;
   const iframe=document.createElement("iframe");
   iframe.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";
@@ -887,63 +980,148 @@ export default function StokOpnameScreen() {
         const response = await apiRequest<{ data: ApiBarang[] }>("/barang");
 
         const daftar = (response.data ?? []).map((barang) => {
-
           const kategoriBarang = barang.kategori_barang ?? barang.kategori;
-
           const namaKategori = typeof kategoriBarang === "string"
-
             ? kategoriBarang
-
             : kategoriBarang?.nama ?? kategoriBarang?.nama_kategori ?? "Tanpa kategori";
-
+          const jenisBarang: JenisBarang = barang.jenis_barang === "inventaris" ? "inventaris" : "habis_pakai";
           return {
-
             id: barang.id,
-
             nama: barang.nama_barang,
-
             kode: barang.kode_barang,
-
             kategori: namaKategori,
-
-            // Backend saat ini belum menyimpan gudang pada tabel barang.
-
             gudang: "Gudang Utama",
-
             sistem: Number(barang.stok ?? 0),
-
+            satuan: barang.satuan_dasar || barang.satuan || "Unit",
+            jenisBarang,
             hasSerialNumber: Boolean(barang.has_serial_number),
-
             nomorSeriTersedia: [],
-
             serialsLoaded: !Boolean(barang.has_serial_number),
-
+            stokDiGudang: Number(barang.stok_di_gudang ?? barang.stok ?? 0),
+            stokDibawa: Number(barang.stok_dibawa ?? 0),
+            stokRusak: Number(barang.stok_rusak ?? 0),
+            stokHilang: Number(barang.stok_hilang ?? 0),
+            stokRusakDiLuarPenempatan: Number(barang.stok_rusak ?? 0),
+            stokHilangDiLuarPenempatan: Number(barang.stok_hilang ?? 0),
+            petugas: [] as BarisPetugas[],
+            serialInventaris: [] as BarisSerial[],
+            detailInventarisLoaded: jenisBarang !== "inventaris",
           } satisfies Katalog;
-
         });
 
-        // Endpoint daftar barang tidak memuat relasi serials; ambil detail hanya untuk barang berserial.
-        const daftarDenganSerial = await Promise.all(daftar.map(async (barang) => {
-          if (!barang.hasSerialNumber) return barang;
+        // Detail diperlukan untuk mengambil daftar serial serta penempatan inventaris per petugas.
+        const daftarDenganDetail = await Promise.all(daftar.map(async (barang) => {
+          if (!barang.hasSerialNumber && barang.jenisBarang !== "inventaris") return barang;
           try {
             const detail = await apiRequest<{ data: ApiBarangDetail }>(`/barang/${barang.id}`);
+            const serials = detail.data.serials ?? [];
+            const penempatans = detail.data.penempatans ?? [];
+            const penempatanById = new Map(penempatans.map((item) => [item.id, item]));
+            const kelompok = new Map<number, {
+              nama: string;
+              jumlahDiterima: number;
+              jumlahDibawaSistem: number;
+              jumlahRusakSistem: number;
+              jumlahHilangSistem: number;
+            }>();
+
+            for (const penempatan of penempatans) {
+              const id = Number(penempatan.penanggung_jawab_id);
+              const item = kelompok.get(id) ?? {
+                nama: penempatan.penanggung_jawab?.name || `Petugas #${id}`,
+                jumlahDiterima: 0,
+                jumlahDibawaSistem: 0,
+                jumlahRusakSistem: 0,
+                jumlahHilangSistem: 0,
+              };
+              const aktifPenempatan = Number(penempatan.jumlah_aktif ?? (
+                Number(penempatan.jumlah) - Number(penempatan.jumlah_dikembalikan)
+                - Number(penempatan.jumlah_rusak) - Number(penempatan.jumlah_hilang)
+              ));
+              item.jumlahDiterima += Number(penempatan.jumlah ?? 0);
+              item.jumlahDibawaSistem += Math.max(0, aktifPenempatan);
+              item.jumlahRusakSistem += Number(penempatan.jumlah_rusak ?? 0);
+              item.jumlahHilangSistem += Number(penempatan.jumlah_hilang ?? 0);
+              kelompok.set(id, item);
+            }
+
+            const totalRusakPenempatan = penempatans.reduce((total, item) => total + Number(item.jumlah_rusak ?? 0), 0);
+            const totalHilangPenempatan = penempatans.reduce((total, item) => total + Number(item.jumlah_hilang ?? 0), 0);
+            const kelompokPetugasAktif = Array.from(kelompok.values()).filter((item) => item.jumlahDibawaSistem > 0.0001);
+            const rusakPadaPetugasAktif = kelompokPetugasAktif.reduce((total, item) => total + item.jumlahRusakSistem, 0);
+            const hilangPadaPetugasAktif = kelompokPetugasAktif.reduce((total, item) => total + item.jumlahHilangSistem, 0);
+            const rusakPadaPenempatanSelesai = Math.max(0, totalRusakPenempatan - rusakPadaPetugasAktif);
+            const hilangPadaPenempatanSelesai = Math.max(0, totalHilangPenempatan - hilangPadaPetugasAktif);
+
+            const petugas = Array.from(kelompok.entries())
+              .filter(([, item]) => item.jumlahDibawaSistem > 0.0001)
+              .map(([id, item]) => ({
+                penanggungJawabId: id,
+                nama: item.nama,
+                jumlahDiterima: Number(item.jumlahDiterima.toFixed(3)),
+                jumlahDibawaSistem: Number(item.jumlahDibawaSistem.toFixed(3)),
+                jumlahRusakSistem: Number(item.jumlahRusakSistem.toFixed(3)),
+                jumlahHilangSistem: Number(item.jumlahHilangSistem.toFixed(3)),
+                jumlahDibawa: String(Number(item.jumlahDibawaSistem.toFixed(3))),
+                jumlahRusak: "0",
+                jumlahHilang: "0",
+              }))
+              .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+            const serialInventaris: BarisSerial[] = serials.map((serial) => {
+              const penempatan = serial.penempatan_barang_id
+                ? penempatanById.get(serial.penempatan_barang_id)
+                : undefined;
+              const kondisi: KondisiSerialOpname = serial.status === "tersedia"
+                ? "gudang"
+                : serial.status === "dibawa"
+                  ? "dibawa"
+                  : serial.status === "rusak"
+                    ? "rusak"
+                    : serial.status === "hilang"
+                      ? "hilang"
+                      : "perlu_rekonsiliasi";
+              return {
+                nomorSeri: serial.nomor_seri,
+                statusAsal: serial.status,
+                kondisi,
+                penanggungJawabId: penempatan ? Number(penempatan.penanggung_jawab_id) : null,
+                namaPenanggungJawab: penempatan?.penanggung_jawab?.name ?? null,
+              };
+            });
+
+            const stokRusak = Number(detail.data.stok_rusak ?? barang.stokRusak);
+            const stokHilang = Number(detail.data.stok_hilang ?? barang.stokHilang);
             return {
               ...barang,
-              nomorSeriTersedia: (detail.data.serials ?? [])
-                .filter((serial) => serial.status === "tersedia")
-                .map((serial) => serial.nomor_seri),
+              stokDiGudang: Number(detail.data.stok_di_gudang ?? barang.stokDiGudang),
+              stokDibawa: Number(detail.data.stok_dibawa ?? barang.stokDibawa),
+              stokRusak,
+              stokHilang,
+              // Kerusakan/kehilangan pada penempatan yang sudah tidak aktif tetap harus
+              // masuk total global, meskipun petugasnya tidak lagi muncul dalam daftar aktif.
+              stokRusakDiLuarPenempatan: Math.max(0, stokRusak - totalRusakPenempatan) + rusakPadaPenempatanSelesai,
+              stokHilangDiLuarPenempatan: Math.max(0, stokHilang - totalHilangPenempatan) + hilangPadaPenempatanSelesai,
+              petugas,
+              serialInventaris,
+              nomorSeriTersedia: barang.hasSerialNumber
+                ? serials.filter((serial) => serial.status === "tersedia").map((serial) => serial.nomor_seri)
+                : [],
               serialsLoaded: true,
-            };
+              detailInventarisLoaded: true,
+            } satisfies Katalog;
           } catch {
-            // Tetap tampilkan barang, tetapi pengguna diberi tahu bahwa data serial perlu dimuat ulang.
-            return { ...barang, nomorSeriTersedia: [], serialsLoaded: false };
+            return {
+              ...barang,
+              serialsLoaded: !barang.hasSerialNumber,
+              detailInventarisLoaded: false,
+            } satisfies Katalog;
           }
         }));
 
         if (!aktif) return;
 
-        setKatalog(daftarDenganSerial);
-        if (daftarDenganSerial.some((barang) => barang.hasSerialNumber && !barang.serialsLoaded)) {
+        setKatalog(daftarDenganDetail);
+        if (daftarDenganDetail.some((barang) => (barang.hasSerialNumber || barang.jenisBarang === "inventaris") && !barang.detailInventarisLoaded)) {
           setToast("Sebagian daftar nomor seri belum berhasil dimuat. Periksa koneksi atau muat ulang halaman.");
         }
 
@@ -1046,16 +1224,33 @@ export default function StokOpnameScreen() {
         const barisPulih = drafSesuai
           ? barisDariDatabase.map((barang) => {
               const tersimpan = draf.baris.find((item) => item.barangId === barang.barangId);
-              return tersimpan
-                ? {
-                    ...barang,
-                    fisik: tersimpan.fisik,
-                    catatan: tersimpan.catatan,
-                    nomorSeriDitemukan: Array.isArray(tersimpan.nomorSeriDitemukan)
-                      ? tersimpan.nomorSeriDitemukan.filter((serial) => barang.nomorSeriTersedia.includes(serial))
-                      : [],
-                  }
-                : barang;
+              if (!tersimpan) return barang;
+              return {
+                ...barang,
+                fisik: tersimpan.fisik ?? barang.fisik,
+                catatan: tersimpan.catatan ?? barang.catatan,
+                stokGudangFisik: tersimpan.stokGudangFisik ?? barang.stokGudangFisik,
+                stokRusakDiLuarPenempatan: tersimpan.stokRusakDiLuarPenempatan ?? barang.stokRusakDiLuarPenempatan,
+                stokHilangDiLuarPenempatan: tersimpan.stokHilangDiLuarPenempatan ?? barang.stokHilangDiLuarPenempatan,
+                petugas: barang.petugas.map((petugas) => {
+                  const lama = tersimpan.petugas?.find((item) => item.penanggungJawabId === petugas.penanggungJawabId);
+                  return lama ? {
+                    ...petugas,
+                    jumlahDibawa: lama.jumlahDibawa ?? petugas.jumlahDibawa,
+                    jumlahRusak: lama.jumlahRusak ?? petugas.jumlahRusak,
+                    jumlahHilang: lama.jumlahHilang ?? petugas.jumlahHilang,
+                  } : petugas;
+                }),
+                serialInventaris: barang.serialInventaris.map((serial) => {
+                  const lama = tersimpan.serialInventaris?.find((item) => item.nomorSeri === serial.nomorSeri);
+                  return lama ? { ...serial, kondisi: lama.kondisi ?? serial.kondisi } : serial;
+                }),
+                nomorSeriDitemukan: Array.isArray(tersimpan.nomorSeriDitemukan)
+                  ? tersimpan.nomorSeriDitemukan.filter((serial) => barang.nomorSeriTersedia.includes(serial))
+                  : [],
+                // Draf lama tidak otomatis dianggap sebagai pemeriksaan fisik yang sudah diverifikasi.
+                sudahDiperiksa: false,
+              };
             })
           : barisDariDatabase;
 
@@ -1111,9 +1306,9 @@ export default function StokOpnameScreen() {
 
   }, [baris, cari, kategori, hasil]);
 
-  const dihitung = baris.filter((b) => b.hasSerialNumber ? b.serialsLoaded : b.fisik !== "").length;
+  const dihitung = baris.filter((b) => b.jenisBarang === "inventaris" ? b.detailInventarisLoaded && b.sudahDiperiksa : b.hasSerialNumber ? b.serialsLoaded : b.fisik !== "").length;
 
-  const adaSelisih = baris.filter((b) => hasilDari(b) === "selisih").length;
+  const adaSelisih = baris.filter((b) => hasilDari(b) === "selisih" || hasilDari(b) === "perubahan").length;
 
   const sesuai = baris.filter((b) => hasilDari(b) === "sesuai").length;
 
@@ -1125,7 +1320,7 @@ export default function StokOpnameScreen() {
 
     { nilai: String(sesuai), label: "Stok sesuai", icon: ClipboardCheck, bg: "#eaf8ef", color: "#15803d" },
 
-    { nilai: String(adaSelisih), label: "Ada selisih", icon: TriangleAlert, bg: "#fff7e6", color: "#b45309" },
+    { nilai: String(adaSelisih), label: "Ada perubahan", icon: TriangleAlert, bg: "#fff7e6", color: "#b45309" },
 
     { nilai: `${progres}%`, label: "Progres", icon: Gauge, bg: "#f2ecff", color: "#7c3aed" },
 
@@ -1259,7 +1454,11 @@ export default function StokOpnameScreen() {
 
     if (!aktif) return;
 
-    const belum = baris.filter((b) => b.hasSerialNumber ? !b.serialsLoaded : b.fisik === "");
+    const belum = baris.filter((b) =>
+      b.jenisBarang === "inventaris"
+        ? !b.detailInventarisLoaded || !b.sudahDiperiksa
+        : b.hasSerialNumber ? !b.serialsLoaded : b.fisik === ""
+    );
 
     if (belum.length > 0) {
 
@@ -1267,6 +1466,43 @@ export default function StokOpnameScreen() {
 
       return;
 
+    }
+
+    const rincianTidakValid = baris.filter((b) => {
+      if (b.jenisBarang !== "inventaris" || b.hasSerialNumber) return false;
+      const gudang = Number(b.stokGudangFisik);
+      const rusakBaruGudang = Number(b.stokRusakDiLuarPenempatan);
+      const hilangBaruGudang = Number(b.stokHilangDiLuarPenempatan);
+      if (
+        b.stokGudangFisik.trim() === "" || b.stokRusakDiLuarPenempatan.trim() === "" || b.stokHilangDiLuarPenempatan.trim() === ""
+        || !Number.isFinite(gudang) || !Number.isFinite(rusakBaruGudang) || !Number.isFinite(hilangBaruGudang)
+        || gudang < 0 || rusakBaruGudang < 0 || hilangBaruGudang < 0
+      ) return true;
+      return b.petugas.some((petugas) => {
+        const dibawa = Number(petugas.jumlahDibawa);
+        const rusakBaru = Number(petugas.jumlahRusak);
+        const hilangBaru = Number(petugas.jumlahHilang);
+        return (
+          petugas.jumlahDibawa.trim() === "" || petugas.jumlahRusak.trim() === "" || petugas.jumlahHilang.trim() === ""
+          || !Number.isFinite(dibawa) || !Number.isFinite(rusakBaru) || !Number.isFinite(hilangBaru)
+          || dibawa < 0 || rusakBaru < 0 || hilangBaru < 0
+          || dibawa + rusakBaru + hilangBaru > petugas.jumlahDibawaSistem + 0.0001
+        );
+      });
+    });
+    if (rincianTidakValid.length > 0) {
+      const nama = rincianTidakValid.slice(0, 3).map((b) => b.nama).join(", ");
+      setErrSelesai(`Periksa kembali rincian gudang/petugas untuk: ${nama}. Jumlah yang masih dibawa, rusak baru, dan hilang baru tidak boleh melebihi saldo penempatan aktif.`);
+      return;
+    }
+
+    const serialBelumDiklasifikasikan = baris.filter((b) =>
+      b.jenisBarang === "inventaris" && b.hasSerialNumber &&
+      b.serialInventaris.some((serial) => serial.kondisi === "perlu_rekonsiliasi")
+    );
+    if (serialBelumDiklasifikasikan.length > 0) {
+      setErrSelesai(`Ada serial number lama berstatus keluar yang belum direkonsiliasi: ${serialBelumDiklasifikasikan.map((b) => b.nama).join(", ")}.`);
+      return;
     }
 
     const tanpaCatatan = baris.filter((b) => hasilDari(b) === "selisih" && b.catatan.trim() === "");
@@ -1303,14 +1539,52 @@ export default function StokOpnameScreen() {
 
         body: JSON.stringify({
           opname_id: aktif.id,
-          catatan: baris.map((b) => ({
-            barang_id: b.barangId,
-            stok_sistem: b.sistem,
-            ...(b.hasSerialNumber
-              ? { nomor_seri_ditemukan: b.nomorSeriDitemukan }
-              : { stok_fisik: Number(b.fisik) }),
-            keterangan: b.catatan.trim() || null,
-          })),
+          catatan: baris.map((b) => {
+            const dasar = {
+              barang_id: b.barangId,
+              stok_sistem: b.sistem,
+              keterangan: b.catatan.trim() || null,
+            };
+
+            if (b.jenisBarang === "inventaris" && b.hasSerialNumber) {
+              const serialDenganKondisi = (kondisi: KondisiSerialOpname) =>
+                b.serialInventaris.filter((serial) => serial.kondisi === kondisi).map((serial) => serial.nomorSeri);
+              const gudang = serialDenganKondisi("gudang");
+              const dibawa = serialDenganKondisi("dibawa");
+              const dikembalikan = serialDenganKondisi("dikembalikan");
+              const rusak = serialDenganKondisi("rusak");
+              const hilang = serialDenganKondisi("hilang");
+              return {
+                ...dasar,
+                nomor_seri_ditemukan: [...gudang, ...dibawa, ...dikembalikan],
+                nomor_seri_gudang_ditemukan: gudang,
+                nomor_seri_dibawa_terverifikasi: dibawa,
+                nomor_seri_dikembalikan: dikembalikan,
+                nomor_seri_rusak: rusak,
+                nomor_seri_hilang: hilang,
+              };
+            }
+
+            if (b.jenisBarang === "inventaris") {
+              return {
+                ...dasar,
+                stok_gudang_fisik: Number(b.stokGudangFisik),
+                // Hanya kejadian baru yang dikirim. Saldo lama dibawa otomatis oleh backend.
+                stok_rusak_baru: Number(b.stokRusakDiLuarPenempatan),
+                stok_hilang_baru: Number(b.stokHilangDiLuarPenempatan),
+                petugas: b.petugas.map((petugas) => ({
+                  penanggung_jawab_id: petugas.penanggungJawabId,
+                  jumlah_dibawa: Number(petugas.jumlahDibawa),
+                  jumlah_rusak_baru: Number(petugas.jumlahRusak),
+                  jumlah_hilang_baru: Number(petugas.jumlahHilang),
+                })),
+              };
+            }
+
+            return b.hasSerialNumber
+              ? { ...dasar, nomor_seri_ditemukan: b.nomorSeriDitemukan }
+              : { ...dasar, stok_fisik: Number(b.fisik) };
+          }),
 
         }),
 
@@ -1335,7 +1609,19 @@ export default function StokOpnameScreen() {
         gudang: aktif.gudang,
 
         details: baris.map((b) => {
-          const stokFisik = b.hasSerialNumber ? b.nomorSeriDitemukan.length : Number(b.fisik);
+          const stokFisik = jumlahFisikBaris(b) ?? 0;
+          const stokRusakBaru = b.jenisBarang !== "inventaris" ? undefined : b.hasSerialNumber
+            ? b.serialInventaris.filter((serial) => serial.kondisi === "rusak" && serial.statusAsal !== "rusak").length
+            : Number(b.stokRusakDiLuarPenempatan) + b.petugas.reduce((total, petugas) => total + Number(petugas.jumlahRusak || 0), 0);
+          const stokHilangBaru = b.jenisBarang !== "inventaris" ? undefined : b.hasSerialNumber
+            ? b.serialInventaris.filter((serial) => serial.kondisi === "hilang" && serial.statusAsal !== "hilang").length
+            : Number(b.stokHilangDiLuarPenempatan) + b.petugas.reduce((total, petugas) => total + Number(petugas.jumlahHilang || 0), 0);
+          const stokRusak = b.jenisBarang !== "inventaris" ? undefined : b.hasSerialNumber
+            ? b.serialInventaris.filter((serial) => serial.kondisi === "rusak").length
+            : b.stokRusakAwal + Number(stokRusakBaru);
+          const stokHilang = b.jenisBarang !== "inventaris" ? undefined : b.hasSerialNumber
+            ? b.serialInventaris.filter((serial) => serial.kondisi === "hilang").length
+            : b.stokHilangAwal + Number(stokHilangBaru);
           return {
             id: b.barangId,
             barang_id: b.barangId,
@@ -1344,6 +1630,20 @@ export default function StokOpnameScreen() {
             stok_sistem: b.sistem,
             stok_fisik: stokFisik,
             selisih: stokFisik - b.sistem,
+            stok_gudang_fisik: b.jenisBarang === "inventaris" ? Number(b.stokGudangFisik) : undefined,
+            stok_dibawa: b.jenisBarang === "inventaris"
+              ? b.hasSerialNumber
+                ? b.serialInventaris.filter((serial) => serial.kondisi === "dibawa").length
+                : b.petugas.reduce((total, petugas) => total + Number(petugas.jumlahDibawa || 0), 0)
+              : undefined,
+            stok_rusak: stokRusak,
+            stok_hilang: stokHilang,
+            stok_rusak_sistem: b.stokRusakAwal,
+            stok_hilang_sistem: b.stokHilangAwal,
+            stok_rusak_baru: stokRusakBaru ?? 0,
+            stok_hilang_baru: stokHilangBaru ?? 0,
+            total_unit_sistem: b.sistem + b.stokRusakAwal + b.stokHilangAwal,
+            total_unit_setelah: stokFisik + Number(stokRusak ?? b.stokRusakAwal) + Number(stokHilang ?? b.stokHilangAwal),
             keterangan: b.catatan.trim() || null,
           };
         }),
@@ -1721,7 +2021,7 @@ export default function StokOpnameScreen() {
 
                       className={`flex min-h-[68px] w-full shrink-0 items-center gap-[12px] overflow-clip border-b border-solid border-[#dce4ee] px-[16px] py-[10px] ${
 
-                        st === "selisih" ? "bg-[#fffcf5]" : "bg-white"
+                        st === "selisih" || st === "perubahan" ? "bg-[#fffcf5]" : "bg-white"
 
                       }`}
 
@@ -1747,7 +2047,11 @@ export default function StokOpnameScreen() {
 
                       </span>
 
-                      {h.hasSerialNumber ? (
+                      {h.jenisBarang === "inventaris" ? (
+                        <span className="w-[100px] shrink-0 text-[12px] font-semibold text-[#172b4d]">
+                          {jumlahFisik === null ? "Isi rincian" : `${formatAngka(jumlahFisik)} ${h.satuan}`}
+                        </span>
+                      ) : h.hasSerialNumber ? (
                         <span className="w-[100px] shrink-0 text-[12px] font-semibold text-[#172b4d]">
                           {h.nomorSeriDitemukan.length} ditemukan
                         </span>
@@ -1813,7 +2117,7 @@ export default function StokOpnameScreen() {
 
                           label={labelHasil[st]}
 
-                          tone={st === "sesuai" ? "ok" : st === "selisih" ? "warn" : "none"}
+                          tone={st === "sesuai" ? "ok" : st === "selisih" || st === "perubahan" ? "warn" : "none"}
 
                         />
 
@@ -1833,7 +2137,228 @@ export default function StokOpnameScreen() {
 
                       />
                     </div>
-                    {h.hasSerialNumber && (
+                    {h.jenisBarang === "inventaris" ? (
+                      <div className="w-full border-b border-solid border-[#dce4ee] bg-[#f8fafc] px-[16px] py-[14px]">
+                        <div className="mb-[10px] flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[12px] font-semibold text-[#172b4d]">Rincian pemeriksaan inventaris</p>
+                            <p className="mt-1 text-[10px] text-[#64748b]">
+                              Jumlah dibawa dihitung per petugas. Pengembalian dihitung otomatis dari riwayat penempatan.
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-[#eaf2ff] px-3 py-1 text-[10px] font-semibold text-[#1769e0]">
+                            {h.hasSerialNumber ? "Menggunakan serial number" : "Berdasarkan jumlah"}
+                          </span>
+                        </div>
+
+                        {!h.detailInventarisLoaded ? (
+                          <p className="rounded-md border border-[#f4d7a2] bg-[#fffaf0] px-3 py-2 text-[11px] text-[#9a6700]">
+                            Detail inventaris gagal dimuat. Muat ulang halaman sebelum menyelesaikan opname.
+                          </p>
+                        ) : h.hasSerialNumber ? (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                              {[
+                                ["Di gudang", h.serialInventaris.filter((item) => item.kondisi === "gudang" || item.kondisi === "dikembalikan").length],
+                                ["Dibawa", h.serialInventaris.filter((item) => item.kondisi === "dibawa").length],
+                                ["Rusak", h.serialInventaris.filter((item) => item.kondisi === "rusak").length],
+                                ["Hilang", h.serialInventaris.filter((item) => item.kondisi === "hilang").length],
+                                ["Perlu diperiksa", h.serialInventaris.filter((item) => item.kondisi === "perlu_rekonsiliasi").length],
+                              ].map(([label, value]) => (
+                                <div key={String(label)} className="rounded-md border border-[#dce4ee] bg-white px-3 py-2">
+                                  <p className="text-[10px] text-[#64748b]">{label}</p>
+                                  <p className="mt-1 text-[15px] font-semibold text-[#172b4d]">{value}</p>
+                                </div>
+                              ))}
+                            </div>
+                            {h.serialInventaris.length === 0 ? (
+                              <p className="text-[11px] text-[#64748b]">Belum ada serial number yang terdaftar untuk barang ini.</p>
+                            ) : (
+                              <div className="overflow-x-auto rounded-md border border-[#dce4ee] bg-white">
+                                <table className="w-full min-w-[620px] border-collapse text-[11px]">
+                                  <thead className="bg-[#f1f5f9] text-left text-[#475569]">
+                                    <tr>
+                                      <th className="px-3 py-2">Nomor seri</th>
+                                      <th className="px-3 py-2">Penanggung jawab</th>
+                                      <th className="px-3 py-2">Kondisi hasil opname</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {h.serialInventaris.map((serial) => {
+                                      const opsi: Array<[KondisiSerialOpname, string]> = serial.statusAsal === "tersedia"
+                                        ? [["gudang", "Baik di gudang"], ["rusak", "Rusak"], ["hilang", "Hilang"]]
+                                        : serial.statusAsal === "dibawa"
+                                          ? [["dibawa", "Masih dibawa"], ["dikembalikan", "Sudah dikembalikan"], ["rusak", "Rusak"], ["hilang", "Hilang"]]
+                                          : [];
+                                      return (
+                                        <tr key={serial.nomorSeri} className="border-t border-[#e8edf3]">
+                                          <td className="break-all px-3 py-2 font-medium text-[#172b4d]">{serial.nomorSeri}</td>
+                                          <td className="px-3 py-2 text-[#475569]">{serial.namaPenanggungJawab || (serial.statusAsal === "tersedia" ? "Gudang" : "—")}</td>
+                                          <td className="px-3 py-2">
+                                            {serial.statusAsal === "keluar" ? (
+                                              <span className="text-[#b45309]">Status lama “keluar” perlu direkonsiliasi terlebih dahulu.</span>
+                                            ) : serial.statusAsal === "rusak" || serial.statusAsal === "hilang" ? (
+                                              <span className={serial.statusAsal === "rusak" ? "font-semibold text-[#b45309]" : "font-semibold text-[#dc2626]"}>
+                                                {serial.statusAsal === "rusak" ? "Rusak (tercatat)" : "Hilang (tercatat)"}
+                                              </span>
+                                            ) : (
+                                              <select
+                                                value={serial.kondisi}
+                                                onChange={(event) => {
+                                                  const kondisi = event.target.value as KondisiSerialOpname;
+                                                  ubahBaris(h.kode, {
+                                                    serialInventaris: h.serialInventaris.map((item) => item.nomorSeri === serial.nomorSeri ? { ...item, kondisi } : item),
+                                                    sudahDiperiksa: false,
+                                                  });
+                                                }}
+                                                className="h-8 rounded-md border border-[#dce4ee] bg-white px-2 text-[11px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                                              >
+                                                {opsi.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                                              </select>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                            <label className="flex cursor-pointer items-start gap-2 rounded-md border border-[#dce4ee] bg-white px-3 py-2 text-[11px] text-[#334155]">
+                              <input
+                                type="checkbox"
+                                checked={h.sudahDiperiksa}
+                                onChange={(event) => ubahBaris(h.kode, { sudahDiperiksa: event.target.checked })}
+                                className="mt-0.5 h-4 w-4 accent-[#1769e0]"
+                              />
+                              <span>Saya sudah memeriksa dan mengklasifikasikan seluruh nomor seri barang ini.</span>
+                            </label>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            <p className="text-[10px] text-[#64748b]">
+                              Saldo periode sebelumnya: rusak {formatAngka(h.stokRusakAwal)} {h.satuan} · hilang {formatAngka(h.stokHilangAwal)} {h.satuan}. Nilai ini dibawa otomatis dan tidak perlu diinput ulang.
+                            </p>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                              <label className="flex flex-col gap-1 text-[10px] font-medium text-[#475569]">
+                                Baik di gudang ({h.satuan})
+                                <input
+                                  type="number" min="0" step="0.001" inputMode="decimal"
+                                  value={h.stokGudangFisik}
+                                  onChange={(event) => ubahBaris(h.kode, { stokGudangFisik: event.target.value, sudahDiperiksa: false })}
+                                  className="h-9 rounded-md border border-[#dce4ee] bg-white px-3 text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-1 text-[10px] font-medium text-[#475569]">
+                                Rusak baru di gudang pada periode ini ({h.satuan})
+                                <input
+                                  type="number" min="0" step="0.001" inputMode="decimal"
+                                  value={h.stokRusakDiLuarPenempatan}
+                                  onChange={(event) => ubahBaris(h.kode, { stokRusakDiLuarPenempatan: event.target.value, sudahDiperiksa: false })}
+                                  className="h-9 rounded-md border border-[#dce4ee] bg-white px-3 text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-1 text-[10px] font-medium text-[#475569]">
+                                Hilang baru di gudang pada periode ini ({h.satuan})
+                                <input
+                                  type="number" min="0" step="0.001" inputMode="decimal"
+                                  value={h.stokHilangDiLuarPenempatan}
+                                  onChange={(event) => ubahBaris(h.kode, { stokHilangDiLuarPenempatan: event.target.value, sudahDiperiksa: false })}
+                                  className="h-9 rounded-md border border-[#dce4ee] bg-white px-3 text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                                />
+                              </label>
+                            </div>
+
+                            {h.petugas.length === 0 ? (
+                              <p className="rounded-md border border-[#dce4ee] bg-white px-3 py-3 text-[11px] text-[#64748b]">
+                                Tidak ada penempatan aktif. Isi jumlah baik di gudang serta kerusakan/kehilangan di luar penempatan bila ada.
+                              </p>
+                            ) : (
+                              <div className="space-y-2">
+                                <p className="text-[11px] font-semibold text-[#334155]">Pemeriksaan barang yang dibawa petugas</p>
+                                {h.petugas.map((petugas) => {
+                                  const dibawa = Number(petugas.jumlahDibawa || 0);
+                                  const rusak = Number(petugas.jumlahRusak || 0);
+                                  const hilang = Number(petugas.jumlahHilang || 0);
+                                  const kembali = petugas.jumlahDibawaSistem - dibawa - rusak - hilang;
+                                  const pembagianTidakValid = kembali < -0.0001;
+                                  return (
+                                    <div key={petugas.penanggungJawabId} className="rounded-md border border-[#dce4ee] bg-white p-3">
+                                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-[12px] font-semibold text-[#172b4d]">{petugas.nama}</p>
+                                        <p className="text-[10px] text-[#64748b]">Saldo yang masih dibawa sebelum opname: {formatAngka(petugas.jumlahDibawaSistem)} {h.satuan}</p>
+                                      </div>
+                                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                        <label className="flex flex-col gap-1 text-[10px] text-[#475569]">
+                                          Masih dibawa ({h.satuan})
+                                          <input
+                                            type="number" min="0" step="0.001" inputMode="decimal"
+                                            value={petugas.jumlahDibawa}
+                                            onChange={(event) => ubahBaris(h.kode, {
+                                              petugas: h.petugas.map((item) => item.penanggungJawabId === petugas.penanggungJawabId ? { ...item, jumlahDibawa: event.target.value } : item),
+                                              sudahDiperiksa: false,
+                                            })}
+                                            className="h-9 rounded-md border border-[#dce4ee] px-3 text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                                          />
+                                        </label>
+                                        <label className="flex flex-col gap-1 text-[10px] text-[#475569]">
+                                          Rusak baru periode ini ({h.satuan})
+                                          <input
+                                            type="number" min="0" step="0.001" inputMode="decimal"
+                                            value={petugas.jumlahRusak}
+                                            onChange={(event) => ubahBaris(h.kode, {
+                                              petugas: h.petugas.map((item) => item.penanggungJawabId === petugas.penanggungJawabId ? { ...item, jumlahRusak: event.target.value } : item),
+                                              sudahDiperiksa: false,
+                                            })}
+                                            className="h-9 rounded-md border border-[#dce4ee] px-3 text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                                          />
+                                        </label>
+                                        <label className="flex flex-col gap-1 text-[10px] text-[#475569]">
+                                          Hilang baru periode ini ({h.satuan})
+                                          <input
+                                            type="number" min="0" step="0.001" inputMode="decimal"
+                                            value={petugas.jumlahHilang}
+                                            onChange={(event) => ubahBaris(h.kode, {
+                                              petugas: h.petugas.map((item) => item.penanggungJawabId === petugas.penanggungJawabId ? { ...item, jumlahHilang: event.target.value } : item),
+                                              sudahDiperiksa: false,
+                                            })}
+                                            className="h-9 rounded-md border border-[#dce4ee] px-3 text-[12px] text-[#172b4d] outline-none focus:border-[#1769e0]"
+                                          />
+                                        </label>
+                                      </div>
+                                      <p className={`mt-2 text-[10px] ${pembagianTidakValid ? "text-[#dc2626]" : "text-[#64748b]"}`}>
+                                        Perkiraan dikembalikan pada periode ini: {formatAngka(Math.max(0, kembali))} {h.satuan}
+                                        {pembagianTidakValid ? " · Pembagian melebihi jumlah yang pernah diterima." : ""}
+                                      </p>
+                                      {(petugas.jumlahRusakSistem > 0 || petugas.jumlahHilangSistem > 0) && (
+                                        <p className="mt-1 text-[10px] text-[#64748b]">
+                                          Saldo sebelumnya pada petugas ini: rusak {formatAngka(petugas.jumlahRusakSistem)}, hilang {formatAngka(petugas.jumlahHilangSistem)}.
+                                        </p>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            <div className="rounded-md bg-[#eef6ff] px-3 py-2 text-[11px] text-[#334155]">
+                              <p>Perkiraan stok layak pakai: <b>{formatAngka(Number(h.stokGudangFisik || 0) + h.petugas.reduce((total, item) => total + Number(item.jumlahDibawa || 0), 0))} {h.satuan}</b></p>
+                              <p className="mt-1">Saldo rusak setelah opname: <b>{formatAngka(h.stokRusakAwal + Number(h.stokRusakDiLuarPenempatan || 0) + h.petugas.reduce((total, item) => total + Number(item.jumlahRusak || 0), 0))} {h.satuan}</b> · Saldo hilang setelah opname: <b>{formatAngka(h.stokHilangAwal + Number(h.stokHilangDiLuarPenempatan || 0) + h.petugas.reduce((total, item) => total + Number(item.jumlahHilang || 0), 0))} {h.satuan}</b></p>
+                              <p className="mt-1 font-semibold">Total unit tercatat setelah opname: {formatAngka(Number(h.stokGudangFisik || 0) + h.petugas.reduce((total, item) => total + Number(item.jumlahDibawa || 0), 0) + h.stokRusakAwal + Number(h.stokRusakDiLuarPenempatan || 0) + h.petugas.reduce((total, item) => total + Number(item.jumlahRusak || 0), 0) + h.stokHilangAwal + Number(h.stokHilangDiLuarPenempatan || 0) + h.petugas.reduce((total, item) => total + Number(item.jumlahHilang || 0), 0))} {h.satuan}</p>
+                            </div>
+                            <label className="flex cursor-pointer items-start gap-2 rounded-md border border-[#dce4ee] bg-white px-3 py-2 text-[11px] text-[#334155]">
+                              <input
+                                type="checkbox"
+                                checked={h.sudahDiperiksa}
+                                onChange={(event) => ubahBaris(h.kode, { sudahDiperiksa: event.target.checked })}
+                                className="mt-0.5 h-4 w-4 accent-[#1769e0]"
+                              />
+                              <span>Saya sudah memeriksa jumlah di gudang dan mengonfirmasi jumlah yang masih dibawa, rusak, serta hilang untuk setiap petugas.</span>
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    ) : h.hasSerialNumber ? (
                       <div className="w-full border-b border-solid border-[#dce4ee] bg-[#f8fafc] px-[16px] py-[12px]">
                         <div className="mb-[8px] flex flex-wrap items-center justify-between gap-[8px]">
                           <p className="text-[11px] font-semibold text-[#334155]">Pilih nomor seri yang ditemukan</p>
@@ -1866,7 +2391,7 @@ export default function StokOpnameScreen() {
                           </div>
                         )}
                       </div>
-                    )}
+                    ) : null}
                     </Fragment>
                   );
                 })}
@@ -1889,7 +2414,7 @@ export default function StokOpnameScreen() {
 
                     <StatusBadge label="Sesuai" tone="ok" />
 
-                    <StatusBadge label="Ada selisih" tone="warn" />
+                    <StatusBadge label="Ada perubahan" tone="warn" />
 
                   </div>
 
@@ -2111,7 +2636,7 @@ export default function StokOpnameScreen() {
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs">
                 <thead><tr className="bg-[#f8fafc] text-left text-[#475569]">
-                  {["No.","Kode Barang","Nama Barang","Stok Sistem","Stok Fisik","Selisih","Keterangan"].map((h) =>
+                  {["No.","Kode Barang","Nama Barang","Stok Layak Pakai Awal","Saldo Rusak Awal","Saldo Hilang Awal","Total Unit Awal","Stok Layak Pakai Akhir","Di Gudang","Dibawa","Rusak Baru","Hilang Baru","Saldo Rusak Akhir","Saldo Hilang Akhir","Total Unit Akhir","Selisih","Keterangan"].map((h) =>
                     <th key={h} className="border border-[#dce4ee] px-3 py-2">{h}</th>)}
                 </tr></thead>
                 <tbody>{detailRiwayat.details.map((d,i) => (
@@ -2120,9 +2645,29 @@ export default function StokOpnameScreen() {
                     <td className="border border-[#dce4ee] px-3 py-2">{d.kode_barang}</td>
                     <td className="border border-[#dce4ee] px-3 py-2">{d.nama_barang}</td>
                     <td className="border border-[#dce4ee] px-3 py-2 text-right">{formatAngka(Number(d.stok_sistem))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_rusak_sistem == null ? "-" : formatAngka(Number(d.stok_rusak_sistem))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_hilang_sistem == null ? "-" : formatAngka(Number(d.stok_hilang_sistem))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.total_unit_sistem == null ? "-" : formatAngka(Number(d.total_unit_sistem))}</td>
                     <td className="border border-[#dce4ee] px-3 py-2 text-right">{formatAngka(Number(d.stok_fisik))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_gudang_fisik == null ? "-" : formatAngka(Number(d.stok_gudang_fisik))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_dibawa == null ? "-" : formatAngka(Number(d.stok_dibawa))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_rusak_baru == null ? "-" : formatAngka(Number(d.stok_rusak_baru))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_hilang_baru == null ? "-" : formatAngka(Number(d.stok_hilang_baru))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_rusak == null ? "-" : formatAngka(Number(d.stok_rusak))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.stok_hilang == null ? "-" : formatAngka(Number(d.stok_hilang))}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2 text-right">{d.total_unit_setelah == null ? "-" : formatAngka(Number(d.total_unit_setelah))}</td>
                     <td className="border border-[#dce4ee] px-3 py-2 text-right">{formatAngka(Number(d.selisih))}</td>
-                    <td className="border border-[#dce4ee] px-3 py-2">{d.keterangan || "-"}</td>
+                    <td className="border border-[#dce4ee] px-3 py-2">{d.keterangan || "-"}
+                      {Array.isArray(d.rincian_penempatan) && d.rincian_penempatan.length > 0 && (
+                        <div className="mt-1 space-y-0.5 text-[10px] text-[#64748b]">
+                          {d.rincian_penempatan.map((item) => (
+                            <p key={item.penanggung_jawab_id}>
+                              {item.nama_penanggung_jawab || `Petugas #${item.penanggung_jawab_id}`}: dibawa {formatAngka(Number(item.jumlah_dibawa ?? 0))}, kembali {formatAngka(Number(item.jumlah_dikembalikan_tambahan ?? 0))}, rusak baru {formatAngka(Number(item.jumlah_rusak_baru ?? item.jumlah_rusak_tambahan ?? 0))}, hilang baru {formatAngka(Number(item.jumlah_hilang_baru ?? item.jumlah_hilang_tambahan ?? 0))}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}</tbody>
               </table>

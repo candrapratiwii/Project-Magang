@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Save,
-  CircleHelp,
   Download,
   ArrowRight,
   PackageCheck,
@@ -25,6 +24,11 @@ interface BarangApi {
   stok_minimum: number;
   has_serial_number?: boolean;
   satuan_dasar?: string;
+  jenis_barang?: "habis_pakai" | "inventaris";
+  stok_dibawa?: number | string;
+  stok_di_gudang?: number | string;
+  stok_rusak?: number | string;
+  stok_hilang?: number | string;
 }
 
 interface ResponsBarang {
@@ -55,6 +59,7 @@ interface MutasiApi {
   keterangan: string | null;
   klaster_lokasi?: string | null;
   unit_penerima?: string | null;
+  gedung_lantai?: string | null;
   foto?: string | null;
   foto_url?: string | null;
   created_at: string;
@@ -64,6 +69,46 @@ interface MutasiApi {
 interface ResponsMutasi {
   message: string;
   data: MutasiApi[];
+}
+
+interface PenanggungJawabApi {
+  id: number;
+  name: string;
+  username: string;
+  role: string;
+}
+
+interface ResponsPenanggungJawab {
+  message: string;
+  data: PenanggungJawabApi[];
+}
+
+interface PenempatanApi {
+  id: number;
+  barang_id: number;
+  penanggung_jawab_id: number;
+  jumlah: number | string;
+  jumlah_dikembalikan: number | string;
+  jumlah_rusak: number | string;
+  jumlah_hilang: number | string;
+  jumlah_aktif: number | string;
+  status: "aktif" | "selesai";
+  keterangan?: string | null;
+  barang?: {
+    id: number;
+    kode_barang: string;
+    nama_barang: string;
+    satuan?: string;
+    satuan_dasar?: string;
+    has_serial_number?: boolean;
+  };
+  penanggung_jawab?: PenanggungJawabApi;
+  serials?: BarangSerialApi[];
+}
+
+interface ResponsPenempatan {
+  message: string;
+  data: PenempatanApi[];
 }
 
 interface Item {
@@ -80,6 +125,7 @@ interface Transaksi {
   tanggal: string;
   klaster: string;
   pihak: string;
+  gedungLantai: string;
   jumlah: string;
   namaBarang: string;
   penerima: string;
@@ -90,8 +136,10 @@ interface Transaksi {
 interface Draf {
   klaster: string;
   unit: string;
+  gedungLantai: string;
   penerima: string;
   keterangan: string;
+  penanggungJawabId?: string;
   items: Item[];
 }
 
@@ -99,6 +147,7 @@ interface Errors {
   klaster?: string;
   unit?: string;
   penerima?: string;
+  penanggungJawab?: string;
   items?: string;
 }
 
@@ -112,12 +161,50 @@ const daftarKlaster = [
   "Pusat Pemerintahan Kabupaten Badung",
 ];
 
-const daftarUnit = [
-  "Bidang Aplikasi Informatika",
-  "Bidang IKP",
-  "Bidang Persandian",
-  "UPTD Jaringan",
-  "Sekretariat",
+const daftarInstansiPuspem = [
+  "SEKRETARIAT DEWAN PERWAKILAN RAKYAT DAERAH KABUPATEN BADUNG",
+  "SEKRETARIAT DAERAH KABUPATEN BADUNG",
+  "DINAS PEKERJAAN UMUM DAN PENATAAN RUANG KABUPATEN BADUNG",
+  "DINAS PERUMAHAN RAKYAT DAN KAWASAN PERMUKIMAN KABUPATEN BADUNG",
+  "DINAS KOPERASI, USAHA KECIL MENENGAH DAN PERDAGANGAN KABUPATEN BADUNG",
+  "DINAS PERHUBUNGAN KABUPATEN BADUNG",
+  "DINAS PERTANIAN DAN PANGAN KABUPATEN BADUNG",
+  "DINAS PERIKANAN KABUPATEN BADUNG",
+  "BADAN PENGELOLA KEUANGAN DAN ASET DAERAH KABUPATEN BADUNG",
+  "DINAS KESEHATAN KABUPATEN BADUNG",
+  "DINAS SOSIAL KABUPATEN BADUNG",
+  "DINAS PENGENDALIAN PENDUDUK, KELUARGA BERENCANA, PEMBERDAYAAN PEREMPUAN DAN PERLINDUNGAN ANAK KABUPATEN BADUNG",
+  "BADAN KEPEGAWAIAN DAN PENGEMBANGAN SUMBER DAYA MANUSIA KABUPATEN BADUNG",
+  "BADAN PERENCANAAN PEMBANGUNAN DAERAH KABUPATEN BADUNG",
+  "INSPEKTORAT KABUPATEN BADUNG",
+  "BADAN PENELITIAN DAN PENGEMBANGAN KABUPATEN BADUNG",
+  "BADAN KESATUAN BANGSA DAN POLITIK KABUPATEN BADUNG",
+  "SATUAN POLISI PAMONG PRAJA KABUPATEN BADUNG",
+  "DINAS LINGKUNGAN HIDUP DAN KEBERSIHAN KABUPATEN BADUNG",
+  "DINAS PERINDUSTRIAN DAN TENAGA KERJA KABUPATEN BADUNG",
+  "DINAS PEMBERDAYAAN MASYARAKAT DAN DESA KABUPATEN BADUNG",
+  "DINAS PENDIDIKAN, KEPEMUDAAN DAN OLAH RAGA KABUPATEN BADUNG",
+  "DINAS KEBUDAYAAN KABUPATEN BADUNG",
+  "DINAS PARIWISATA KABUPATEN BADUNG",
+  "DINAS KEPENDUDUKAN DAN PENCATATAN SIPIL KABUPATEN BADUNG",
+  "BADAN PENDAPATAN DAERAH / PASEDAHAN AGUNG KABUPATEN BADUNG",
+  "DINAS KEARSIPAN DAN PERPUSTAKAAN KABUPATEN BADUNG",
+  "DINAS PENANAMAN MODAL DAN PELAYANAN TERPADU SATU PINTU KABUPATEN BADUNG",
+  "DINAS KOMUNIKASI DAN INFORMATIKA KABUPATEN BADUNG",
+  "DINAS KEBAKARAN DAN PENYELAMATAN KABUPATEN BADUNG",
+  "BADAN PENANGGULANGAN BENCANA DAERAH KABUPATEN BADUNG",
+  "BALAI BUDAYA",
+  "RUMAH JABATAN BUPATI",
+  "RUMAH JABATAN WAKIL BUPATI",
+];
+
+const daftarUnitKecamatan = [
+  "Kantor Camat",
+  "Desa/Kelurahan",
+  "Sekolah",
+  "Puskesmas / Puskesmas Pembantu",
+  "Obyek Wisata",
+  "Banjar",
 ];
 
 const DRAF_KEY = "simpera-draf-barang-keluar";
@@ -134,12 +221,19 @@ function bacaDraf(): Draf | null {
     if (!raw) return null;
 
     const data = JSON.parse(raw) as Draf;
+    const klaster = data.klaster ?? "";
+    const opsiUnit = klaster === "Pusat Pemerintahan Kabupaten Badung"
+      ? daftarInstansiPuspem
+      : daftarUnitKecamatan;
+    const unit = opsiUnit.includes(data.unit ?? "") ? data.unit : "";
 
     return {
-      klaster: data.klaster ?? "",
-      unit: data.unit ?? "",
+      klaster,
+      unit,
+      gedungLantai: data.gedungLantai ?? "",
       penerima: data.penerima ?? "",
       keterangan: data.keterangan ?? "",
+      penanggungJawabId: data.penanggungJawabId ?? "",
       items: Array.isArray(data.items) ? data.items : [],
     };
   } catch {
@@ -196,6 +290,7 @@ function unduhCsv(rows: Transaksi[]) {
     "Tanggal",
     "Klaster lokasi",
     "Unit Penerima/OPD",
+    "Gedung/Lantai",
     "Nama Penerima",
     "Nama barang",
     "Jumlah",
@@ -213,6 +308,7 @@ function unduhCsv(rows: Transaksi[]) {
       row.tanggal,
       row.klaster,
       row.pihak,
+      row.gedungLantai,
       row.penerima,
       row.namaBarang,
       row.jumlah,
@@ -343,14 +439,6 @@ function StatusDiserahkan() {
   );
 }
 
-const langkahPanduan = [
-  "Pilih klaster lokasi, unit penerima/OPD, lalu isi nama penerima. Semuanya wajib diisi.",
-  "Pilih barang dan isi jumlah sesuai satuan dasar. Untuk barang bernomor seri, pilih nomor seri yang tersedia sesuai jumlah.",
-  "Periksa barang terpilih dan total transaksi. Hapus barang yang salah dengan tombol X.",
-  "Klik Simpan draf jika belum selesai. Draf disimpan di perangkat ini.",
-  "Klik Simpan transaksi jika sudah benar. Stok berkurang dan mutasi tersimpan di database.",
-];
-
 /* ------------------------------ Halaman ------------------------------ */
 
 export default function BarangKeluarScreen() {
@@ -364,11 +452,11 @@ export default function BarangKeluarScreen() {
   const [menyimpan, setMenyimpan] = useState(false);
 
   const [semua, setSemua] = useState(false);
-  const [panduan, setPanduan] = useState(false);
   const [detailTerpilih, setDetailTerpilih] = useState<Transaksi | null>(null);
 
   const [klaster, setKlaster] = useState(() => bacaDraf()?.klaster ?? "");
   const [unit, setUnit] = useState(() => bacaDraf()?.unit ?? "");
+  const [gedungLantai, setGedungLantai] = useState(() => bacaDraf()?.gedungLantai ?? "");
   const [penerima, setPenerima] = useState(
     () => bacaDraf()?.penerima ?? "",
   );
@@ -392,6 +480,17 @@ export default function BarangKeluarScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [toast, setToast] = useState("");
 
+  const [daftarPenanggungJawab, setDaftarPenanggungJawab] = useState<PenanggungJawabApi[]>([]);
+  const [memuatPenanggungJawab, setMemuatPenanggungJawab] = useState(false);
+  const [penanggungJawabId, setPenanggungJawabId] = useState(() => bacaDraf()?.penanggungJawabId ?? "");
+  const [penempatanAktif, setPenempatanAktif] = useState<PenempatanApi[]>([]);
+  const [memuatPenempatan, setMemuatPenempatan] = useState(false);
+  const [penempatanDipilih, setPenempatanDipilih] = useState<PenempatanApi | null>(null);
+  const [jumlahKembali, setJumlahKembali] = useState("1");
+  const [serialKembali, setSerialKembali] = useState<string[]>([]);
+  const [keteranganKembali, setKeteranganKembali] = useState("");
+  const [menyimpanPengembalian, setMenyimpanPengembalian] = useState(false);
+
   const sekarang = new Date();
 
   const tanggalPanjang = sekarang.toLocaleDateString("id-ID", {
@@ -406,12 +505,19 @@ export default function BarangKeluarScreen() {
       minute: "2-digit",
     }) + " WITA";
 
+  const daftarUnitAktif = klaster === "Pusat Pemerintahan Kabupaten Badung"
+    ? daftarInstansiPuspem
+    : daftarUnitKecamatan;
+
   const totalJumlah = items.reduce(
     (sum, item) => sum + item.jumlah,
     0,
   );
 
   const tampilRiwayat = semua ? riwayat : riwayat.slice(0, 4);
+  const perluPenanggungJawab = items.some((item) =>
+    barang.find((b) => b.id === item.barangId)?.jenis_barang === "inventaris"
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -420,19 +526,6 @@ export default function BarangKeluarScreen() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  useEffect(() => {
-    if (!panduan) return;
-
-    const tutupDenganEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPanduan(false);
-    };
-
-    window.addEventListener("keydown", tutupDenganEscape);
-
-    return () => {
-      window.removeEventListener("keydown", tutupDenganEscape);
-    };
-  }, [panduan]);
 
   /* ------------------------------ Ambil Barang ------------------------------ */
 
@@ -505,6 +598,7 @@ export default function BarangKeluarScreen() {
           tanggal: formatTanggal(mutasi.created_at),
           klaster: mutasi.klaster_lokasi ?? "-",
           pihak: mutasi.unit_penerima ?? ambilKeterangan(mutasi.keterangan, "Unit"),
+          gedungLantai: mutasi.gedung_lantai ?? ambilKeterangan(mutasi.keterangan, "Gedung/Lantai"),
           penerima: ambilKeterangan(
             mutasi.keterangan,
             "Penerima",
@@ -533,10 +627,36 @@ export default function BarangKeluarScreen() {
     }
   }, []);
 
+  const muatDaftarPenanggungJawab = useCallback(async () => {
+    setMemuatPenanggungJawab(true);
+    try {
+      const response = await apiRequest<ResponsPenanggungJawab>("/daftar-penanggung-jawab");
+      setDaftarPenanggungJawab(Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      setToast(error instanceof Error ? `Daftar penanggung jawab gagal dimuat: ${error.message}` : "Daftar penanggung jawab gagal dimuat.");
+    } finally {
+      setMemuatPenanggungJawab(false);
+    }
+  }, []);
+
+  const muatPenempatan = useCallback(async () => {
+    setMemuatPenempatan(true);
+    try {
+      const response = await apiRequest<ResponsPenempatan>("/penempatan-barang");
+      setPenempatanAktif(Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      setToast(error instanceof Error ? `Data penempatan gagal dimuat: ${error.message}` : "Data penempatan gagal dimuat.");
+    } finally {
+      setMemuatPenempatan(false);
+    }
+  }, []);
+
   useEffect(() => {
     void muatBarang();
     void muatRiwayat();
-  }, [muatBarang, muatRiwayat]);
+    void muatDaftarPenanggungJawab();
+    void muatPenempatan();
+  }, [muatBarang, muatRiwayat, muatDaftarPenanggungJawab, muatPenempatan]);
 
   // Ambil daftar nomor seri tersedia dari detail barang yang dipilih.
   useEffect(() => {
@@ -626,7 +746,10 @@ export default function BarangKeluarScreen() {
       items.find((item) => item.barangId === terpilih.id)
         ?.jumlah ?? 0;
 
-    const tersedia = terpilih.stok - sudahDiForm;
+    const stokDapatDikeluarkan = terpilih.jenis_barang === "inventaris"
+      ? Number(terpilih.stok_di_gudang ?? (Number(terpilih.stok) - Number(terpilih.stok_dibawa ?? 0)))
+      : Number(terpilih.stok);
+    const tersedia = stokDapatDikeluarkan - sudahDiForm;
 
     if (jumlah > tersedia) {
       setErrItem(
@@ -685,7 +808,9 @@ export default function BarangKeluarScreen() {
   const resetForm = () => {
     setKlaster("");
     setUnit("");
+    setGedungLantai("");
     setPenerima("");
+    setPenanggungJawabId("");
     setFoto(null);
     setKeterangan("");
     setItems([]);
@@ -703,7 +828,9 @@ export default function BarangKeluarScreen() {
     if (
       !klaster &&
       !unit &&
+      !gedungLantai.trim() &&
       !penerima.trim() &&
+      !penanggungJawabId &&
       !keterangan.trim() &&
       items.length === 0
     ) {
@@ -714,7 +841,7 @@ export default function BarangKeluarScreen() {
     try {
       localStorage.setItem(
         DRAF_KEY,
-        JSON.stringify({ klaster, unit, penerima, keterangan, items }),
+        JSON.stringify({ klaster, unit, gedungLantai, penerima, penanggungJawabId, keterangan, items }),
       );
 
       setAdaDraf(true);
@@ -757,15 +884,25 @@ export default function BarangKeluarScreen() {
       errorBaru.items = "Tambahkan minimal satu barang.";
     }
 
-    // Periksa stok terbaru sebelum menyimpan.
+    const memerlukanPenanggungJawab = items.some((item) =>
+      barang.find((b) => b.id === item.barangId)?.jenis_barang === "inventaris"
+    );
+    if (memerlukanPenanggungJawab && !penanggungJawabId) {
+      errorBaru.penanggungJawab = "Pilih pengguna yang bertanggung jawab atas peralatan.";
+    }
+
+    // Periksa stok yang benar-benar berada di gudang untuk inventaris.
     for (const item of items) {
       const terbaru = barang.find(
         (b) => b.id === item.barangId,
       );
+      const stokDapatDikeluarkan = terbaru?.jenis_barang === "inventaris"
+        ? Number(terbaru.stok_di_gudang ?? (Number(terbaru.stok) - Number(terbaru.stok_dibawa ?? 0)))
+        : Number(terbaru?.stok ?? 0);
 
-      if (!terbaru || item.jumlah > terbaru.stok) {
+      if (!terbaru || item.jumlah > stokDapatDikeluarkan) {
         errorBaru.items = terbaru
-          ? `Stok ${item.nama} tidak mencukupi. Tersedia ${terbaru.stok} ${terbaru.satuan}.`
+          ? `Stok fisik di gudang untuk ${item.nama} tidak mencukupi. Tersedia ${formatJumlah(Math.max(stokDapatDikeluarkan, 0))} ${terbaru.satuan}.`
           : `Barang ${item.nama} tidak ditemukan di database.`;
         break;
       }
@@ -807,7 +944,12 @@ export default function BarangKeluarScreen() {
           formData.append("jumlah", String(item.jumlah));
           formData.append("klaster_lokasi", klaster);
           formData.append("unit_penerima", unit);
+          formData.append("gedung_lantai", gedungLantai.trim());
           formData.append("keterangan", keteranganMutasi);
+          const dataBarang = barang.find((entry) => entry.id === item.barangId);
+          if (dataBarang?.jenis_barang === "inventaris") {
+            formData.append("penanggung_jawab_id", penanggungJawabId);
+          }
           (item.nomorSeri ?? []).forEach((serial, index) => {
             formData.append(`nomor_seri[${index}]`, serial);
           });
@@ -833,7 +975,7 @@ export default function BarangKeluarScreen() {
         }
       }
 
-      await Promise.all([muatBarang(), muatRiwayat()]);
+      await Promise.all([muatBarang(), muatRiwayat(), muatPenempatan()]);
 
       if (gagal.length > 0) {
         const sisaItems = items.filter(
@@ -849,7 +991,9 @@ export default function BarangKeluarScreen() {
               JSON.stringify({
                 klaster,
                 unit,
+                gedungLantai,
                 penerima,
+                penanggungJawabId,
                 keterangan,
                 items: sisaItems,
               }),
@@ -888,6 +1032,42 @@ export default function BarangKeluarScreen() {
     }
   };
 
+  const simpanPengembalian = async () => {
+    if (!penempatanDipilih) return;
+    const memakaiSerial = Boolean(penempatanDipilih.barang?.has_serial_number);
+    const jumlah = memakaiSerial ? serialKembali.length : Number(jumlahKembali);
+    const jumlahAktif = Number(penempatanDipilih.jumlah_aktif);
+
+    if (!Number.isFinite(jumlah) || jumlah <= 0 || jumlah > jumlahAktif) {
+      setToast("Jumlah pengembalian tidak valid atau melebihi jumlah yang masih dibawa.");
+      return;
+    }
+    if (memakaiSerial && serialKembali.length === 0) {
+      setToast("Pilih minimal satu nomor seri yang akan dikembalikan.");
+      return;
+    }
+
+    setMenyimpanPengembalian(true);
+    try {
+      const body: { jumlah: number; nomor_seri?: string[]; keterangan?: string } = {
+        jumlah,
+        ...(memakaiSerial ? { nomor_seri: serialKembali } : {}),
+        ...(keteranganKembali.trim() ? { keterangan: keteranganKembali.trim() } : {}),
+      };
+      await apiRequest(`/penempatan-barang/${penempatanDipilih.id}/kembalikan`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setPenempatanDipilih(null);
+      setToast("Pengembalian peralatan berhasil dicatat.");
+      await Promise.all([muatBarang(), muatPenempatan(), muatRiwayat()]);
+    } catch (error) {
+      setToast(error instanceof Error ? `Pengembalian gagal: ${error.message}` : "Pengembalian peralatan gagal.");
+    } finally {
+      setMenyimpanPengembalian(false);
+    }
+  };
+
   /* ------------------------------ Tampilan ------------------------------ */
 
   return (
@@ -920,20 +1100,14 @@ export default function BarangKeluarScreen() {
             </div>
 
             <div className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                onClick={() => setPanduan(true)}
-                className="flex h-[40px] items-center gap-[8px] rounded-[8px] border border-[#dce4ee] bg-white px-[15px] text-[#64748b] hover:bg-[#f8fafc]"
-              >
-                <CircleHelp size={16} />
-                Panduan
-              </button>
 
               <button
                 type="button"
                 onClick={() => {
                   void muatBarang();
                   void muatRiwayat();
+                  void muatPenempatan();
+                  void muatDaftarPenanggungJawab();
                 }}
                 className="flex h-[40px] items-center gap-[8px] rounded-[8px] border border-[#dce4ee] bg-white px-[15px] text-[#1769e0] hover:bg-[#f8fafc]"
               >
@@ -982,9 +1156,11 @@ export default function BarangKeluarScreen() {
                 value={klaster}
                 onChange={(value) => {
                   setKlaster(value);
+                  setUnit("");
                   setErrors((previous) => ({
                     ...previous,
                     klaster: undefined,
+                    unit: undefined,
                   }));
                 }}
                 options={daftarKlaster}
@@ -992,7 +1168,7 @@ export default function BarangKeluarScreen() {
                 error={errors.klaster}
                 disabled={menyimpan}
               />
-              <Field
+              <SelectField
                 label="Unit Penerima/OPD *"
                 value={unit}
                 onChange={(value) => {
@@ -1002,8 +1178,21 @@ export default function BarangKeluarScreen() {
                     unit: undefined,
                   }));
                 }}
-                placeholder="Contoh: Bidang Aplikasi Informatika"
+                options={daftarUnitAktif}
+                placeholder={klaster
+                  ? klaster === "Pusat Pemerintahan Kabupaten Badung"
+                    ? "Pilih instansi di Puspem..."
+                    : "Pilih jenis unit di kecamatan..."
+                  : "Pilih klaster lokasi terlebih dahulu..."}
                 error={errors.unit}
+                disabled={!klaster || menyimpan}
+              />
+              <Field
+                label="Gedung/Lantai"
+                value={gedungLantai}
+                onChange={setGedungLantai}
+                placeholder="Contoh: Gedung Utama, Lantai 2"
+                readOnly={menyimpan}
               />
               <Field
                 label="Nama Penerima *"
@@ -1018,6 +1207,30 @@ export default function BarangKeluarScreen() {
                 placeholder="Contoh: I Putu Gede Wirawan"
                 error={errors.penerima}
               />
+
+              {perluPenanggungJawab && (
+                <div className="flex w-full flex-col gap-[7px]">
+                  <p className="text-[12px] text-[#172b4d]">Penanggung jawab peralatan *</p>
+                  <select
+                    value={penanggungJawabId}
+                    onChange={(event) => {
+                      setPenanggungJawabId(event.target.value);
+                      setErrors((previous) => ({ ...previous, penanggungJawab: undefined }));
+                    }}
+                    disabled={memuatPenanggungJawab || menyimpan}
+                    className={`h-[42px] w-full rounded-[8px] border bg-white px-[12px] text-[14px] outline-none ${errors.penanggungJawab ? "border-[#c2413a]" : "border-[#dce4ee] focus:border-[#1769e0]"}`}
+                  >
+                    <option value="">{memuatPenanggungJawab ? "Memuat pengguna..." : "Pilih petugas penanggung jawab"}</option>
+                    {daftarPenanggungJawab.map((item) => (
+                      <option key={item.id} value={String(item.id)}>
+                        {item.name} — {item.role === "admin" ? "Admin" : "Petugas Gudang"}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.penanggungJawab && <p className="text-[11px] text-[#c2413a]">{errors.penanggungJawab}</p>}
+                  <p className="text-[10px] text-[#64748b]">Hanya diperlukan ketika barang inventaris dibawa oleh petugas.</p>
+                </div>
+              )}
 
               {/* Barang terpilih */}
               <div
@@ -1051,9 +1264,13 @@ export default function BarangKeluarScreen() {
                             </p>
 
                             <p className="text-[10px] text-[#64748b]">
-                            Stok saat ini: {formatJumlah(dataBarang?.stok ?? 0)}{" "}
-                              {item.satuan}
+                              {dataBarang?.jenis_barang === "inventaris"
+                                ? `Di gudang: ${formatJumlah(Number(dataBarang.stok_di_gudang ?? (Number(dataBarang.stok) - Number(dataBarang.stok_dibawa ?? 0))))} ${item.satuan} · Dibawa: ${formatJumlah(Number(dataBarang.stok_dibawa ?? 0))} ${item.satuan}`
+                                : `Stok tersedia: ${formatJumlah(Number(dataBarang?.stok ?? 0))} ${item.satuan}`}
                             </p>
+                            {dataBarang?.jenis_barang === "inventaris" && (
+                              <p className="text-[10px] text-[#1769e0]">Barang inventaris — total stok tetap dihitung saat dibawa</p>
+                            )}
                             {dataBarang?.has_serial_number && (
                               <p className="text-[10px] text-[#64748b]">
                                 {item.nomorSeri?.length ?? 0} nomor seri dipilih
@@ -1100,7 +1317,10 @@ export default function BarangKeluarScreen() {
                         items.find((i) => i.barangId === item.id)
                           ?.jumlah ?? 0;
 
-                      const sisa = item.stok - jumlahTerpilih;
+                      const stokDapatDikeluarkan = item.jenis_barang === "inventaris"
+                        ? Number(item.stok_di_gudang ?? (Number(item.stok) - Number(item.stok_dibawa ?? 0)))
+                        : Number(item.stok);
+                      const sisa = stokDapatDikeluarkan - jumlahTerpilih;
 
                       return (
                         <option
@@ -1108,8 +1328,7 @@ export default function BarangKeluarScreen() {
                           value={String(item.id)}
                           disabled={sisa <= 0}
                         >
-                          {item.kode_barang} — {item.nama_barang} (stok{" "}
-                          {Math.max(sisa, 0)} {item.satuan})
+                          {item.kode_barang} — {item.nama_barang} ({item.jenis_barang === "inventaris" ? "gudang" : "stok"} {formatJumlah(Math.max(sisa, 0))} {item.satuan})
                         </option>
                       );
                     })}
@@ -1358,7 +1577,7 @@ export default function BarangKeluarScreen() {
                       </p>
 
                       <p className="break-words text-[11px] text-[#64748b]">
-                        {row.klaster} · {row.pihak} · {row.penerima}
+                        {row.klaster} · {row.pihak}{row.gedungLantai ? ` · ${row.gedungLantai}` : ""} · {row.penerima}
                       </p>
                     </div>
 
@@ -1398,8 +1617,92 @@ export default function BarangKeluarScreen() {
               </div>
             </div>
           </div>
+
+          {/* Penempatan inventaris tetap ditampilkan di menu Barang Keluar, tanpa menu baru. */}
+          <section className="w-full rounded-[12px] border border-[#dce4ee] bg-white p-[20px] shadow-sm">
+            <div className="mb-[14px] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] font-semibold text-[#172b4d]">Peralatan yang sedang dibawa petugas</h2>
+                <p className="mt-1 text-[11px] text-[#64748b]">Barang inventaris tetap masuk dalam total stok. Pengembalian dicatat dari bagian ini.</p>
+              </div>
+              <button type="button" onClick={() => void muatPenempatan()} disabled={memuatPenempatan} className="flex h-[36px] items-center gap-2 rounded-[8px] border border-[#dce4ee] bg-white px-3 text-[12px] text-[#1769e0] disabled:opacity-50">
+                <RefreshCw size={14} className={memuatPenempatan ? "animate-spin" : ""} /> Muat ulang penempatan
+              </button>
+            </div>
+
+            {memuatPenempatan ? (
+              <div className="flex min-h-[80px] items-center justify-center gap-2 text-[12px] text-[#64748b]"><LoaderCircle size={15} className="animate-spin" /> Memuat penempatan...</div>
+            ) : penempatanAktif.length === 0 ? (
+              <p className="rounded-[8px] bg-[#f8fafc] p-4 text-center text-[12px] text-[#94a3b8]">Tidak ada peralatan yang sedang dibawa petugas.</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {penempatanAktif.map((penempatan) => {
+                  const jumlahAktif = Number(penempatan.jumlah_aktif ?? (Number(penempatan.jumlah) - Number(penempatan.jumlah_dikembalikan) - Number(penempatan.jumlah_rusak) - Number(penempatan.jumlah_hilang)));
+                  return (
+                    <div key={penempatan.id} className="rounded-[9px] border border-[#dce4ee] p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[12px] font-semibold text-[#172b4d]">{penempatan.barang?.nama_barang ?? `Barang ID ${penempatan.barang_id}`}</p>
+                          <p className="mt-1 text-[10px] text-[#64748b]">{penempatan.barang?.kode_barang ?? "-"} · Penanggung jawab: {penempatan.penanggung_jawab?.name ?? "-"}</p>
+                          <p className="mt-1 text-[11px] text-[#1769e0]">Masih dibawa: {formatJumlah(jumlahAktif)} {penempatan.barang?.satuan_dasar ?? penempatan.barang?.satuan ?? "unit"}</p>
+                          {(Number(penempatan.jumlah_rusak) > 0 || Number(penempatan.jumlah_hilang) > 0) && (
+                            <p className="mt-1 text-[10px] text-[#b45309]">Rusak: {formatJumlah(Number(penempatan.jumlah_rusak))} · Hilang: {formatJumlah(Number(penempatan.jumlah_hilang))}</p>
+                          )}
+                        </div>
+                        <button type="button" onClick={() => { setPenempatanDipilih(penempatan); setJumlahKembali("1"); setSerialKembali([]); setKeteranganKembali(""); }} className="shrink-0 rounded-[7px] border border-[#1769e0] px-3 py-2 text-[11px] text-[#1769e0] hover:bg-[#eaf2ff]">Kembalikan</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       </div>
+
+      {/* Modal pengembalian inventaris */}
+      {penempatanDipilih && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#172b4d]/40 p-4" onClick={() => !menyimpanPengembalian && setPenempatanDipilih(null)} role="dialog" aria-modal="true" aria-label="Pengembalian inventaris">
+          <div className="w-full max-w-[520px] rounded-[12px] bg-white p-[22px] shadow-xl" onClick={(event) => event.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-[16px] font-semibold text-[#172b4d]">Pengembalian peralatan</h3>
+                <p className="mt-1 text-[11px] text-[#64748b]">{penempatanDipilih.barang?.nama_barang ?? "Barang"} · {penempatanDipilih.penanggung_jawab?.name ?? "Petugas"}</p>
+              </div>
+              <button type="button" onClick={() => setPenempatanDipilih(null)} disabled={menyimpanPengembalian} className="flex size-8 items-center justify-center rounded-md hover:bg-[#f3f6fa]"><X size={17} /></button>
+            </div>
+
+            {penempatanDipilih.barang?.has_serial_number ? (
+              <div className="flex flex-col gap-2">
+                <label className="text-[12px] text-[#172b4d]">Pilih nomor seri yang dikembalikan *</label>
+                <select multiple size={5} value={serialKembali} onChange={(event) => setSerialKembali(Array.from(event.currentTarget.selectedOptions, (option) => option.value))} className="w-full rounded-[8px] border border-[#dce4ee] bg-white p-2 text-[12px] text-[#172b4d]">
+                  {(penempatanDipilih.serials ?? []).filter((serial) => serial.status === "dibawa").map((serial) => <option key={serial.id} value={serial.nomor_seri}>{serial.nomor_seri}</option>)}
+                </select>
+                <p className="text-[10px] text-[#64748b]">Jumlah pengembalian mengikuti nomor seri yang dipilih: {serialKembali.length} unit.</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <label className="text-[12px] text-[#172b4d]">Jumlah yang dikembalikan *</label>
+                <input type="number" min="0.001" max={Number(penempatanDipilih.jumlah_aktif)} step="0.001" value={jumlahKembali} onChange={(event) => setJumlahKembali(event.target.value)} className="h-[42px] w-full rounded-[8px] border border-[#dce4ee] px-3 text-[14px] outline-none focus:border-[#1769e0]" />
+                <p className="text-[10px] text-[#64748b]">Maksimal {formatJumlah(Number(penempatanDipilih.jumlah_aktif))} {penempatanDipilih.barang?.satuan_dasar ?? penempatanDipilih.barang?.satuan ?? "unit"}.</p>
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-col gap-2">
+              <label className="text-[12px] text-[#172b4d]">Keterangan (opsional)</label>
+              <textarea value={keteranganKembali} onChange={(event) => setKeteranganKembali(event.target.value)} rows={3} className="w-full resize-y rounded-[8px] border border-[#dce4ee] p-3 text-[12px] outline-none focus:border-[#1769e0]" placeholder="Catatan pengembalian peralatan..." />
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setPenempatanDipilih(null)} disabled={menyimpanPengembalian} className="h-[38px] rounded-[8px] border border-[#dce4ee] px-4 text-[12px] text-[#64748b]">Batal</button>
+              <button type="button" disabled={menyimpanPengembalian} onClick={() => void simpanPengembalian()} className="flex h-[38px] items-center gap-2 rounded-[8px] bg-[#1769e0] px-4 text-[12px] text-white disabled:opacity-60">
+                {menyimpanPengembalian ? <LoaderCircle size={14} className="animate-spin" /> : <PackageCheck size={14} />}
+                {menyimpanPengembalian ? "Menyimpan..." : "Simpan pengembalian"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal detail transaksi */}
       {detailTerpilih && (
@@ -1433,6 +1736,7 @@ export default function BarangKeluarScreen() {
               {[
                 ["Klaster lokasi", detailTerpilih.klaster],
                 ["Unit Penerima/OPD", detailTerpilih.pihak],
+                ["Gedung/Lantai", detailTerpilih.gedungLantai || "-"],
                 ["Nama Penerima", detailTerpilih.penerima],
                 ["Nama barang", detailTerpilih.namaBarang],
                 ["Jumlah", detailTerpilih.jumlah],
@@ -1474,65 +1778,6 @@ export default function BarangKeluarScreen() {
         </div>
       )}
 
-      {/* Modal panduan */}
-      {panduan && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#172b4d]/40 p-4"
-          onClick={() => setPanduan(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Panduan transaksi barang keluar"
-        >
-          <div
-            className="max-h-[85vh] w-full max-w-[520px] overflow-auto rounded-[12px] bg-white p-[24px] shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="mb-[16px] flex items-center justify-between">
-              <p className="text-[18px] text-[#172b4d]">
-                Panduan transaksi barang keluar
-              </p>
-
-              <button
-                type="button"
-                onClick={() => setPanduan(false)}
-                aria-label="Tutup"
-                className="flex size-[28px] items-center justify-center rounded-[6px] hover:bg-[#f3f6fa]"
-              >
-                <X size={18} className="text-[#64748b]" />
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-[12px]">
-              {langkahPanduan.map((teks, index) => (
-                <div key={index} className="flex items-start gap-[12px]">
-                  <span className="flex size-[24px] shrink-0 items-center justify-center rounded-full bg-[#f2ecff] text-[12px] text-[#7c3aed]">
-                    {index + 1}
-                  </span>
-
-                  <p className="min-w-0 flex-1 text-[13px] leading-[1.5] text-[#172b4d]">
-                    {teks}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <p className="mt-[16px] rounded-[8px] bg-[#f8fafc] p-[12px] text-[12px] leading-[1.5] text-[#64748b]">
-              Ekspor mengunduh riwayat barang keluar dalam format CSV
-              yang dapat dibuka menggunakan Excel.
-            </p>
-
-            <div className="mt-[20px] flex justify-end">
-              <button
-                type="button"
-                onClick={() => setPanduan(false)}
-                className="h-[40px] rounded-[8px] border border-[#1769e0] bg-[#1769e0] px-[15px] text-[14px] text-white hover:bg-[#0e4fab]"
-              >
-                Mengerti
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Notifikasi */}
       {toast && (

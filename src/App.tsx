@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import { AuthContext, type User } from "./auth";
 import { NotificationProvider } from "./Components/Notification";
+import HelpGuide from "./Components/HelpGuide.tsx";
 import DashboardScreen from "./pages/dashboard";
 import DetailBarangScreen from "./pages/detail";
 import FormTambahEditBarangScreen from "./pages/form";
@@ -146,7 +147,7 @@ const handleLogout = async () => {
     if (!label) return;
 
     const match = destinations.find(
-      ([text]) => label === text || label.includes(text),
+      ([text]) => label === text,
     );
     if (match) navigate(match[1]);
   };
@@ -228,6 +229,7 @@ const handleLogout = async () => {
         ) : null}
 
         <Screen />
+        <HelpGuide route={route} />
       </main>
     </AuthContext.Provider>
   );

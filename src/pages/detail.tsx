@@ -7,6 +7,7 @@ import {
   Warehouse,
   CircleAlert,
   CircleCheck,
+  History,
 } from "lucide-react";
 import Sidebar from "../Components/Sidebar";
 import { useAuth } from "../auth";
@@ -30,9 +31,44 @@ interface DataBarang {
   minimum: number;
   deskripsi: string;
   aktif: boolean;
+  jenisBarang: "habis_pakai" | "inventaris";
+  stokDibawa: number;
+  stokGudang: number;
+  stokRusak: number;
+  stokHilang: number;
+  totalUnitTercatat: number;
+  penempatans: Array<{
+    id: number;
+    jumlah: number | string;
+    jumlah_aktif: number | string;
+    status: string;
+    keterangan?: string | null;
+    penanggung_jawab?: { id: number; name: string; username: string } | null;
+  }>;
 }
 
 type StatusMuat = "memuat" | "siap" | "gagal";
+
+type RiwayatPerubahanKondisi = {
+  id: string;
+  tanggal: string;
+  nomor: string;
+  periode: string;
+  rusakBaru: number;
+  hilangBaru: number;
+  saldoRusakAkhir: number;
+  saldoHilangAkhir: number;
+  keterangan: string;
+};
+
+function formatTanggalRiwayat(value: unknown): string {
+  if (!value) return "Tanggal tidak tersedia";
+  const tanggal = new Date(String(value));
+  if (Number.isNaN(tanggal.getTime())) return "Tanggal tidak tersedia";
+  return tanggal.toLocaleDateString("id-ID", {
+    day: "2-digit", month: "long", year: "numeric",
+  });
+}
 
 const bukaData = <T,>(raw: unknown): T =>
   (raw && typeof raw === "object" && "data" in raw
@@ -113,6 +149,8 @@ export default function DetailBarangScreen() {
   const [pesanError, setPesanError] = useState("");
   const [konfirmasi, setKonfirmasi] = useState(false);
   const [mengarsipkan, setMengarsipkan] = useState(false);
+  const [riwayatKondisi, setRiwayatKondisi] = useState<RiwayatPerubahanKondisi[]>([]);
+  const [gagalMuatRiwayat, setGagalMuatRiwayat] = useState(false);
 
   useEffect(() => {
     let batal = false;
@@ -191,10 +229,87 @@ export default function DetailBarangScreen() {
           minimum: Number(item.stok_minimum ?? 0),
           deskripsi: String(item.deskripsi ?? ""),
           aktif: item.aktif === true || item.aktif === 1,
+          jenisBarang: item.jenis_barang === "inventaris" ? "inventaris" : "habis_pakai",
+          stokDibawa: Number(item.stok_dibawa ?? 0),
+          stokGudang: Number(item.stok_di_gudang ?? item.stok ?? 0),
+          stokRusak: Number(item.stok_rusak ?? 0),
+          stokHilang: Number(item.stok_hilang ?? 0),
+          totalUnitTercatat: Number(
+            item.total_unit_tercatat ??
+            (Number(item.stok ?? 0) + Number(item.stok_rusak ?? 0) + Number(item.stok_hilang ?? 0)),
+          ),
+          penempatans: Array.isArray(item.penempatans)
+            ? (item.penempatans as Array<Record<string, unknown>>).map((entry) => {
+                const pj = entry.penanggung_jawab && typeof entry.penanggung_jawab === "object"
+                  ? entry.penanggung_jawab as Record<string, unknown>
+                  : null;
+                return {
+                  id: Number(entry.id),
+                  jumlah: (entry.jumlah ?? 0) as number | string,
+                  jumlah_aktif: (entry.jumlah_aktif ?? 0) as number | string,
+                  status: String(entry.status ?? ""),
+                  keterangan: typeof entry.keterangan === "string" ? entry.keterangan : null,
+                  penanggung_jawab: pj ? {
+                    id: Number(pj.id),
+                    name: String(pj.name ?? ""),
+                    username: String(pj.username ?? ""),
+                  } : null,
+                };
+              })
+            : [],
         };
+
+        // Riwayat kondisi dibaca dari detail setiap periode Stok Opname.
+        // Kegagalan endpoint riwayat tidak boleh membuat Detail Barang gagal dibuka.
+        let riwayat: RiwayatPerubahanKondisi[] = [];
+        try {
+          const rawRiwayat = await apiRequest<unknown>("/stok-opname/riwayat");
+          const daftarPeriode = bukaData<unknown>(rawRiwayat);
+          if (Array.isArray(daftarPeriode)) {
+            riwayat = daftarPeriode.flatMap((periodeRaw, index) => {
+              if (!periodeRaw || typeof periodeRaw !== "object") return [];
+              const periode = periodeRaw as Record<string, unknown>;
+              const details = Array.isArray(periode.details) ? periode.details : [];
+              return details.flatMap((detailRaw, detailIndex) => {
+                if (!detailRaw || typeof detailRaw !== "object") return [];
+                const detail = detailRaw as Record<string, unknown>;
+                if (Number(detail.barang_id) !== Number(item.id)) return [];
+
+                const rusakAwal = Number(detail.stok_rusak_sistem ?? 0);
+                const hilangAwal = Number(detail.stok_hilang_sistem ?? 0);
+                const rusakAkhir = Number(detail.stok_rusak ?? rusakAwal);
+                const hilangAkhir = Number(detail.stok_hilang ?? hilangAwal);
+                const rusakBaru = Number(
+                  detail.stok_rusak_baru ?? Math.max(0, rusakAkhir - rusakAwal),
+                );
+                const hilangBaru = Number(
+                  detail.stok_hilang_baru ?? Math.max(0, hilangAkhir - hilangAwal),
+                );
+
+                // Tampilkan hanya periode yang benar-benar mencatat perubahan kondisi.
+                if (rusakBaru <= 0 && hilangBaru <= 0) return [];
+
+                return [{
+                  id: String(detail.id ?? `${periode.id ?? index}-${detailIndex}`),
+                  tanggal: formatTanggalRiwayat(periode.selesai_pada ?? periode.dimulai_pada ?? detail.created_at),
+                  nomor: String(periode.nomor ?? "-"),
+                  periode: String(periode.nama ?? "Periode Stok Opname"),
+                  rusakBaru,
+                  hilangBaru,
+                  saldoRusakAkhir: rusakAkhir,
+                  saldoHilangAkhir: hilangAkhir,
+                  keterangan: String(detail.keterangan ?? "-"),
+                }];
+              });
+            }).sort((a, b) => b.id.localeCompare(a.id));
+          }
+        } catch {
+          setGagalMuatRiwayat(true);
+        }
 
         if (!batal) {
           setBarang(dataBarang);
+          setRiwayatKondisi(riwayat);
           setStatus("siap");
         }
       } catch (err) {
@@ -268,6 +383,24 @@ export default function DetailBarangScreen() {
   const lokasi = barang?.lokasi || "";
   const [gudang, rak] = lokasi.split(" · ");
   const menipis = !!barang && barang.stok <= barang.minimum;
+  const penempatanAktifPerPetugas: Array<{ nama: string; username: string; jumlah: number }> = barang
+    ? (Object.values(
+        barang.penempatans
+          .filter((item) => item.status === "aktif" && Number(item.jumlah_aktif) > 0)
+          .reduce<Record<string, { nama: string; username: string; jumlah: number }>>((hasil, item) => {
+            const idPetugas = String(item.penanggung_jawab?.id ?? "tanpa-id");
+            if (!hasil[idPetugas]) {
+              hasil[idPetugas] = {
+                nama: item.penanggung_jawab?.name ?? "Pengguna tidak tersedia",
+                username: item.penanggung_jawab?.username ?? "-",
+                jumlah: 0,
+              };
+            }
+            hasil[idPetugas].jumlah += Number(item.jumlah_aktif ?? 0);
+            return hasil;
+          }, {}),
+      ) as Array<{ nama: string; username: string; jumlah: number }>)
+    : [];
 
   return (
     <div className="relative flex size-full items-start bg-[#f3f6fa]">
@@ -404,26 +537,99 @@ export default function DetailBarangScreen() {
                 </Row>
                 <Row>
                   <Info label="Nomor seri" value={barang.hasSerialNumber ? "Digunakan" : "Tidak digunakan"} />
+                  <Info label="Jenis barang" value={barang.jenisBarang === "inventaris" ? "Inventaris / peralatan" : "Barang habis pakai"} />
+                </Row>
+                <Row>
                   <Info label="Deskripsi" value={barang.deskripsi || "-"} />
                 </Row>
               </Card>
 
               <Card>
-                <Heading title="Stok & lokasi" icon={Warehouse} />
+                <Heading title="Ringkasan jumlah barang" icon={Warehouse} />
+                <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-[10px] border border-[#dce4ee] bg-[#f8fafc] p-4">
+                    <p className="text-[11px] text-[#64748b]">Total unit tercatat</p>
+                    <p className="mt-1 text-[24px] font-semibold text-[#172b4d]">{formatStok(barang.totalUnitTercatat, barang.satuan)}</p>
+                    <p className="mt-1 text-[10px] text-[#64748b]">Termasuk unit layak pakai, rusak, dan hilang.</p>
+                  </div>
+                  <div className="rounded-[10px] border border-[#cfe8d7] bg-[#f0faf3] p-4">
+                    <p className="text-[11px] text-[#15803d]">Stok layak pakai</p>
+                    <p className="mt-1 text-[24px] font-semibold text-[#166534]">{formatStok(barang.stok, barang.satuan)}</p>
+                    <p className="mt-1 text-[10px] text-[#64748b]">Jumlah yang masih dapat digunakan.</p>
+                  </div>
+                </div>
                 <Row>
-                  <Info
-                    label="Stok saat ini"
-                    value={formatStok(barang.stok, barang.satuan)}
-                  />
-                  <Info
-                    label="Stok minimum"
-                    value={formatStok(barang.minimum, barang.satuan)}
-                  />
+                  <Info label="Di gudang" value={formatStok(barang.stokGudang, barang.satuan)} />
+                  <Info label="Dibawa petugas" value={formatStok(barang.stokDibawa, barang.satuan)} />
                 </Row>
                 <Row>
-                  <Info label="Lokasi penyimpanan" value={gudang || "-"} />
-                  <Info label="Rak / bin" value={rak || "-"} />
+                  <Info label="Rusak (saldo saat ini)" value={formatStok(barang.stokRusak, barang.satuan)} />
+                  <Info label="Hilang (saldo saat ini)" value={formatStok(barang.stokHilang, barang.satuan)} />
                 </Row>
+                <Row>
+                  <Info label="Stok minimum" value={formatStok(barang.minimum, barang.satuan)} />
+                  <Info label="Lokasi penyimpanan" value={`${gudang || "-"}${rak ? ` · ${rak}` : ""}`} />
+                </Row>
+              </Card>
+
+              {barang.jenisBarang === "inventaris" && (
+                <Card>
+                  <Heading title="Penempatan pada petugas" icon={PackageSearch} />
+                  {penempatanAktifPerPetugas.length === 0 ? (
+                    <p className="text-[12px] text-[#64748b]">Tidak ada peralatan yang sedang dibawa petugas.</p>
+                  ) : (
+                    <div className="flex w-full flex-col gap-[10px]">
+                      {penempatanAktifPerPetugas.map((item, index) => (
+                        <div key={`${item.username}-${index}`} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#dce4ee] p-3">
+                          <div className="min-w-0">
+                            <p className="text-[12px] font-medium text-[#172b4d]">{item.nama}</p>
+                            <p className="mt-1 text-[10px] text-[#64748b]">{item.username}</p>
+                          </div>
+                          <p className="text-[12px] font-semibold text-[#1769e0]">{formatStok(item.jumlah, barang.satuan)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              <Card>
+                <Heading title="Riwayat perubahan kondisi" icon={History} />
+                <p className="-mt-2 text-[11px] text-[#64748b]">Riwayat penambahan barang rusak dan hilang pada setiap periode Stok Opname. Angka pada ringkasan di atas merupakan saldo terkini.</p>
+                {gagalMuatRiwayat ? (
+                  <p className="text-[12px] text-[#b45309]">Riwayat kondisi belum dapat dimuat. Coba muat ulang halaman.</p>
+                ) : riwayatKondisi.length === 0 ? (
+                  <p className="text-[12px] text-[#64748b]">Belum ada penambahan jumlah barang rusak atau hilang yang tercatat pada Stok Opname.</p>
+                ) : (
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full min-w-[760px] border-collapse text-left text-[11px]">
+                      <thead>
+                        <tr className="bg-[#f8fafc] text-[#64748b]">
+                          <th className="border border-[#dce4ee] px-3 py-2">Tanggal</th>
+                          <th className="border border-[#dce4ee] px-3 py-2">Periode</th>
+                          <th className="border border-[#dce4ee] px-3 py-2 text-right">Rusak baru</th>
+                          <th className="border border-[#dce4ee] px-3 py-2 text-right">Hilang baru</th>
+                          <th className="border border-[#dce4ee] px-3 py-2 text-right">Saldo rusak</th>
+                          <th className="border border-[#dce4ee] px-3 py-2 text-right">Saldo hilang</th>
+                          <th className="border border-[#dce4ee] px-3 py-2">Keterangan</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {riwayatKondisi.map((item) => (
+                          <tr key={item.id}>
+                            <td className="border border-[#dce4ee] px-3 py-2 text-[#64748b]">{item.tanggal}</td>
+                            <td className="border border-[#dce4ee] px-3 py-2"><span className="font-medium text-[#1769e0]">{item.nomor}</span><br />{item.periode}</td>
+                            <td className="border border-[#dce4ee] px-3 py-2 text-right">{item.rusakBaru > 0 ? `+${formatStok(item.rusakBaru, barang.satuan)}` : "-"}</td>
+                            <td className="border border-[#dce4ee] px-3 py-2 text-right">{item.hilangBaru > 0 ? `+${formatStok(item.hilangBaru, barang.satuan)}` : "-"}</td>
+                            <td className="border border-[#dce4ee] px-3 py-2 text-right">{formatStok(item.saldoRusakAkhir, barang.satuan)}</td>
+                            <td className="border border-[#dce4ee] px-3 py-2 text-right">{formatStok(item.saldoHilangAkhir, barang.satuan)}</td>
+                            <td className="border border-[#dce4ee] px-3 py-2">{item.keterangan}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </Card>
             </>
           )}

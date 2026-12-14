@@ -3,7 +3,6 @@ import Sidebar from "../Components/Sidebar";
 import { useAuth } from "../auth";
 import { apiRequest } from "../api";
 import {
-  CircleHelp,
   Download,
   CircleCheck,
   ArrowRight,
@@ -1134,19 +1133,6 @@ export default function BarangMasukScreen() {
         </div>
       )}
 
-      {/* Tombol bantuan tetap tersedia */}
-      <button
-        type="button"
-        title="Panduan Barang Masuk"
-        onClick={() =>
-          setToast(
-            "Pilih barang dari database, isi jumlah dan pemasok, lalu simpan transaksi.",
-          )
-        }
-        className="fixed bottom-[24px] left-[24px] z-40 flex size-[38px] items-center justify-center rounded-full border border-[#dce4ee] bg-white text-[#64748b] shadow-sm hover:text-[#1769e0]"
-      >
-        <CircleHelp size={17} />
-      </button>
     </div>
   );
 }

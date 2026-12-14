@@ -86,7 +86,7 @@ type Errors = Partial<
 
   Record<
 
-    "kode" | "nama" | "kategori" | "minimum" | "satuan" | "serial",
+    "kode" | "nama" | "kategori" | "minimum" | "satuan" | "serial" | "jenisBarang",
 
     string
 
@@ -105,6 +105,8 @@ const FIELD_API: Record<string, keyof Errors> = {
   satuan_dasar: "satuan",
   satuan_pembelian: "satuan",
   has_serial_number: "serial",
+
+  jenis_barang: "jenisBarang",
 
   stok_minimum: "minimum",
 
@@ -588,6 +590,8 @@ export default function FormTambahEditBarangScreen() {
 
   const [hasSerialNumber, setHasSerialNumber] = useState(false);
 
+  const [jenisBarang, setJenisBarang] = useState<"habis_pakai" | "inventaris">("habis_pakai");
+
   const [deskripsi, setDeskripsi] = useState("");
 
   const [minimum, setMinimum] = useState("5");
@@ -739,6 +743,7 @@ export default function FormTambahEditBarangScreen() {
             b.has_serial_number === "1" ||
             b.has_serial_number === "true",
         );
+        setJenisBarang(ambil(b, "jenis_barang") === "inventaris" ? "inventaris" : "habis_pakai");
         setMinimum(ambil(b, "stok_minimum", "minimum") || "0");
         setDeskripsi(ambil(b, "deskripsi"));
         setStatusBarang("siap");
@@ -1026,6 +1031,7 @@ export default function FormTambahEditBarangScreen() {
       satuan_dasar: satuanDasar,
       satuan_pembelian: satuanPembelian === satuanDasar ? null : satuanPembelian,
       has_serial_number: hasSerialNumber,
+      jenis_barang: jenisBarang,
       stok_minimum: minNum,
       deskripsi: deskripsi.trim() || null,
     };
@@ -1344,6 +1350,27 @@ export default function FormTambahEditBarangScreen() {
 
                       </Field>
 
+                    </Row>
+
+                    <Row>
+                      <Field
+                        label="Jenis barang *"
+                        hint="Habis pakai mengurangi stok saat keluar. Inventaris tetap dihitung sebagai stok saat dibawa petugas."
+                        error={errors.jenisBarang}
+                      >
+                        <SelectInput
+                          value={jenisBarang}
+                          onChange={(value) => {
+                            setJenisBarang(value === "inventaris" ? "inventaris" : "habis_pakai");
+                            setDirty(true);
+                            setErrors((current) => ({ ...current, jenisBarang: undefined }));
+                          }}
+                          options={[
+                            { value: "habis_pakai", label: "Barang habis pakai" },
+                            { value: "inventaris", label: "Barang inventaris / peralatan" },
+                          ]}
+                        />
+                      </Field>
                     </Row>
 
                     <Row>

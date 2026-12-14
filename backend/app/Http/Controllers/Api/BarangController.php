@@ -52,7 +52,12 @@ class BarangController extends Controller
             ], 403);
         }
 
-        $query = Barang::with('kategoriBarang');
+        $query = Barang::with('kategoriBarang')->addSelect([
+            'stok_dibawa' => DB::table('penempatan_barangs')
+                ->selectRaw('COALESCE(SUM(GREATEST(jumlah - jumlah_dikembalikan - jumlah_rusak - jumlah_hilang, 0)), 0)')
+                ->whereColumn('barang_id', 'barangs.id')
+                ->where('status', 'aktif'),
+        ]);
 
         if ($status === 'aktif') {
             $query->where('aktif', true);
@@ -112,6 +117,8 @@ class BarangController extends Controller
 
             'has_serial_number' => ['sometimes', 'boolean'],
 
+            'jenis_barang' => ['sometimes', Rule::in(['habis_pakai', 'inventaris'])],
+
             'stok_minimum' => [
                 'required',
                 'numeric',
@@ -129,6 +136,7 @@ class BarangController extends Controller
             ?? $satuanDasar;
 
         $hasSerialNumber = $validated['has_serial_number'] ?? false;
+        $jenisBarang = $validated['jenis_barang'] ?? 'habis_pakai';
 
         $this->validasiKombinasiSatuan(
             $satuanDasar,
@@ -168,6 +176,7 @@ class BarangController extends Controller
                 $satuanDasar,
                 $satuanPembelian,
                 $hasSerialNumber,
+                $jenisBarang,
                 $prefix
             ) {
                 $kodeBarang = $this->buatKodeBarang($prefix);
@@ -181,7 +190,10 @@ class BarangController extends Controller
                     'satuan_pembelian' => $validated['satuan_pembelian']
                         ?? null,
                     'has_serial_number' => $hasSerialNumber,
+                    'jenis_barang' => $jenisBarang,
                     'stok' => 0,
+                    'stok_rusak' => 0,
+                    'stok_hilang' => 0,
                     'stok_minimum' => $validated['stok_minimum'],
                     'deskripsi' => $validated['deskripsi'] ?? null,
                     'aktif' => true,
@@ -368,9 +380,11 @@ class BarangController extends Controller
      */
     public function show(Barang $barang): JsonResponse
     {
+        $barang->setAttribute('stok_dibawa', $this->hitungStokDibawa($barang));
         $barang->load([
             'kategoriBarang',
             'serials',
+            'penempatans.penanggungJawab',
         ]);
 
         return response()->json([
@@ -425,6 +439,8 @@ class BarangController extends Controller
 
             'has_serial_number' => ['sometimes', 'boolean'],
 
+            'jenis_barang' => ['sometimes', Rule::in(['habis_pakai', 'inventaris'])],
+
             'stok_minimum' => [
                 'required',
                 'numeric',
@@ -443,6 +459,19 @@ class BarangController extends Controller
 
         $hasSerialNumberBaru = $validated['has_serial_number']
             ?? $barang->has_serial_number;
+
+        $jenisBarangBaru = $validated['jenis_barang'] ?? $barang->jenis_barang ?? 'habis_pakai';
+
+        if (
+            $jenisBarangBaru !== ($barang->jenis_barang ?? 'habis_pakai')
+            && $barang->penempatans()->where('status', 'aktif')->exists()
+        ) {
+            throw ValidationException::withMessages([
+                'jenis_barang' => [
+                    'Jenis barang tidak dapat diubah selama masih ada penempatan aktif pada petugas.',
+                ],
+            ]);
+        }
 
         $this->validasiKombinasiSatuan(
             $satuanDasarBaru,
@@ -490,6 +519,7 @@ class BarangController extends Controller
             'satuan_dasar' => $satuanDasarBaru,
             'satuan_pembelian' => $validated['satuan_pembelian'] ?? null,
             'has_serial_number' => $hasSerialNumberBaru,
+            'jenis_barang' => $jenisBarangBaru,
             'stok_minimum' => $validated['stok_minimum'],
             'deskripsi' => $validated['deskripsi'] ?? null,
         ]);
@@ -501,6 +531,21 @@ class BarangController extends Controller
             'message' => 'Barang berhasil diperbarui. Kode barang tetap.',
             'data' => $barang,
         ]);
+    }
+
+
+    /**
+     * Menghitung kuantitas barang yang masih berada pada petugas.
+     */
+    private function hitungStokDibawa(Barang $barang): float
+    {
+        $nilai = DB::table('penempatan_barangs')
+            ->where('barang_id', $barang->id)
+            ->where('status', 'aktif')
+            ->selectRaw('COALESCE(SUM(GREATEST(jumlah - jumlah_dikembalikan - jumlah_rusak - jumlah_hilang, 0)), 0) AS total')
+            ->value('total');
+
+        return round((float) $nilai, 3);
     }
 
     /**
